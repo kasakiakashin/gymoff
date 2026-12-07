@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Timer
@@ -62,7 +61,6 @@ import com.cadock.gym.ui.components.LocalContainer
 import com.cadock.gym.ui.components.SecondaryButton
 import com.cadock.gym.ui.exercises.ExercisesScreen
 import com.cadock.gym.ui.routines.RoutineEditorScreen
-import com.cadock.gym.ui.routines.RoutinesScreen
 import com.cadock.gym.ui.theme.Bg
 import com.cadock.gym.ui.theme.Card
 import com.cadock.gym.ui.theme.Card2
@@ -95,7 +93,6 @@ private data class Tab(val route: String, val label: String, val icon: androidx.
 
 private val TABS = listOf(
     Tab("train", "Treinar", Icons.Default.FitnessCenter),
-    Tab("routines", "Fichas", Icons.Default.ListAlt),
     Tab("exercises", "Exercícios", Icons.Default.MenuBook),
     Tab("calendar", "Calendário", Icons.Default.CalendarMonth),
 )
@@ -109,7 +106,7 @@ private fun GymRoot() {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: "train"
     val currentTab = when {
-        route.startsWith("routine/") -> "routines"
+        route.startsWith("routine/") -> "train"
         route == "settings" -> "calendar"
         else -> route
     }
@@ -144,16 +141,12 @@ private fun GymRoot() {
                     composable("train") {
                         TrainScreen(
                             onCreateRoutine = {
-                                scope.launch {
-                                    val id = container.repo.createRoutine()
-                                    nav.goTab("routines")
-                                    nav.navigate("routine/$id")
-                                }
+                                scope.launch { nav.navigate("routine/${container.repo.createRoutine()}") }
                             },
+                            onOpenRoutine = { nav.navigate("routine/$it") },
                             onOpenCalendar = { nav.goTab("calendar") },
                         )
                     }
-                    composable("routines") { RoutinesScreen(onOpen = { nav.navigate("routine/$it") }) }
                     composable("routine/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { e ->
                         val id = e.arguments?.getLong("id") ?: 0L
                         RoutineEditorScreen(

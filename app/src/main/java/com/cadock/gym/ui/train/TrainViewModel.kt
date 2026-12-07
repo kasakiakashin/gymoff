@@ -42,6 +42,8 @@ class TrainViewModel(private val c: AppContainer) : ViewModel() {
     val finish = MutableStateFlow<FinishSummary?>(null)
 
     fun start(routineId: Long) = viewModelScope.launch { repo.startSession(routineId) }
+    fun moveRoutine(id: Long, delta: Int) = viewModelScope.launch { repo.moveRoutine(id, delta) }
+    fun deleteRoutine(id: Long) = viewModelScope.launch { repo.deleteRoutine(id) }
 
     fun updateSet(s: SetEntity) = viewModelScope.launch { repo.updateSet(s) }
 

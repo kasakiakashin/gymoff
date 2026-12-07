@@ -95,13 +95,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class RoutinesViewModel(private val c: AppContainer) : ViewModel() {
-    private val repo = c.repo
-    val routines = repo.routines.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    fun create(onCreated: (Long) -> Unit) = viewModelScope.launch { onCreated(repo.createRoutine()) }
-    fun move(id: Long, d: Int) = viewModelScope.launch { repo.moveRoutine(id, d) }
-}
-
 class RoutineEditorViewModel(private val c: AppContainer, val routineId: Long) : ViewModel() {
     private val repo = c.repo
     val routine = repo.observeRoutine(routineId).stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -114,43 +107,6 @@ class RoutineEditorViewModel(private val c: AppContainer, val routineId: Long) :
     fun moveItem(id: Long, d: Int) = viewModelScope.launch { repo.moveItem(routineId, id, d) }
     fun delete(done: () -> Unit) = viewModelScope.launch { repo.deleteRoutine(routineId); done() }
     fun duplicate(done: (Long) -> Unit) = viewModelScope.launch { repo.duplicateRoutine(routineId)?.let(done) }
-}
-
-@Composable
-fun RoutinesScreen(onOpen: (Long) -> Unit) {
-    val vm = gymViewModel { RoutinesViewModel(it) }
-    val routines by vm.routines.collectAsState()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Fichas", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold) }
-        if (routines.isEmpty()) {
-            item {
-                GymCard(Modifier.fillMaxWidth(), borderColor = Emerald.copy(alpha = 0.5f)) {
-                    Text("Você ainda não tem fichas.", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("Crie a ficha A e adicione os exercícios pelo catálogo visual.", color = Muted, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
-                    BigButton("+ Criar Minha Primeira Ficha", Modifier.fillMaxWidth(), height = 58) { vm.create(onOpen) }
-                }
-            }
-        }
-        itemsIndexed(routines, key = { _, r -> r.routine.id }) { i, r ->
-            GymCard(Modifier.fillMaxWidth(), padding = PaddingValues(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).clickable { onOpen(r.routine.id) }, verticalAlignment = Alignment.CenterVertically) {
-                        LetterBadge(r.routine.letter, r.routine.color, 56, 26)
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(r.routine.title, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${r.items.size} exercício${if (r.items.size == 1) "" else "s"} · toque para editar", color = Muted, fontSize = 13.sp)
-                        }
-                    }
-                    Column {
-                        IconButton(onClick = { vm.move(r.routine.id, -1) }, enabled = i > 0) { Icon(Icons.Default.KeyboardArrowUp, "Subir") }
-                        IconButton(onClick = { vm.move(r.routine.id, 1) }, enabled = i < routines.size - 1) { Icon(Icons.Default.KeyboardArrowDown, "Descer") }
-                    }
-                }
-            }
-        }
-        if (routines.isNotEmpty()) item { BigButton("Nova ficha", Modifier.fillMaxWidth(), icon = Icons.Default.Add) { vm.create(onOpen) } }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -175,7 +131,7 @@ fun RoutineEditorScreen(routineId: Long, onBack: () -> Unit, onOpen: (Long) -> U
         item {
             Row(Modifier.clickable(onClick = onBack).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.ArrowBack, null, tint = Soft)
-                Text("  Fichas", color = Soft)
+                Text("  Treinar", color = Soft)
             }
         }
         item {

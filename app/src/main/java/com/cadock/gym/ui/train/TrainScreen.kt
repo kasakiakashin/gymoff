@@ -5,6 +5,24 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.cadock.gym.data.db.RoutineItemEntity
+import com.cadock.gym.data.db.RoutineWithItems
+import com.cadock.gym.ui.theme.Danger
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -113,7 +131,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun TrainScreen(onCreateRoutine: () -> Unit, onOpenCalendar: () -> Unit) {
+fun TrainScreen(onCreateRoutine: () -> Unit, onOpenRoutine: (Long) -> Unit, onOpenCalendar: () -> Unit) {
     val vm = gymViewModel { TrainViewModel(it) }
     val active by vm.active.collectAsState()
     val finish by vm.finish.collectAsState()
@@ -121,7 +139,7 @@ fun TrainScreen(onCreateRoutine: () -> Unit, onOpenCalendar: () -> Unit) {
     when {
         !active.loaded -> Box(Modifier.fillMaxSize())
         active.session != null -> ActiveWorkout(vm, active.session!!)
-        else -> RoutinePicker(vm, onCreateRoutine, onOpenCalendar)
+        else -> RoutinePicker(vm, onCreateRoutine, onOpenRoutine, onOpenCalendar)
     }
     finish?.let { FinishDialog(it, onClose = { vm.finish.value = null }, onCalendar = { vm.finish.value = null; onOpenCalendar() }) }
 }
@@ -129,7 +147,7 @@ fun TrainScreen(onCreateRoutine: () -> Unit, onOpenCalendar: () -> Unit) {
 // ───────────────────────── Escolha da ficha ─────────────────────────
 
 @Composable
-private fun RoutinePicker(vm: TrainViewModel, onCreateRoutine: () -> Unit, onOpenCalendar: () -> Unit) {
+private fun RoutinePicker(vm: TrainViewModel, onCreateRoutine: () -> Unit, onOpenRoutine: (Long) -> Unit, onOpenCalendar: () -> Unit) {
     val routines by vm.routines.collectAsState()
     val done by vm.done.collectAsState()
     val ctx = LocalContext.current
@@ -151,21 +169,21 @@ private fun RoutinePicker(vm: TrainViewModel, onCreateRoutine: () -> Unit, onOpe
     val next = Stats.suggestNext(routines, done)
     val streak = Stats.weeklyStreak(done)
     val df = remember { SimpleDateFormat("dd 'de' MMM", Locale("pt", "BR")) }
+    val catalog by container.repo.catalog.collectAsState()
+    var confirmDelete by remember { mutableStateOf<RoutineWithItems?>(null) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Row(verticalAlignment = Alignment.Bottom) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(SimpleDateFormat("EEEE, d 'de' MMMM", Locale("pt", "BR")).format(Date()), color = Muted, fontSize = 14.sp)
                     Text("Bora treinar", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-                }
-                Column(horizontalAlignment = Alignment.End, modifier = Modifier.clickable(onClick = onOpenCalendar)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.LocalFireDepartment, null, tint = Emerald)
-                        Text("$streak", color = Emerald, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                    Row(Modifier.clickable(onClick = onOpenCalendar).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.LocalFireDepartment, null, tint = Emerald, modifier = Modifier.size(16.dp))
+                        Text(" $streak " + if (streak == 1) "semana seguida" else "semanas seguidas", color = Muted, fontSize = 13.sp)
                     }
-                    Text(if (streak == 1) "semana seguida" else "semanas seguidas", color = Muted, fontSize = 11.sp)
                 }
+                if (routines.isNotEmpty()) BigButton("Nova ficha", icon = Icons.Default.Add, height = 44, onClick = onCreateRoutine)
             }
         }
         if (routines.isEmpty()) {
@@ -184,11 +202,16 @@ private fun RoutinePicker(vm: TrainViewModel, onCreateRoutine: () -> Unit, onOpe
                 }
             }
         }
-        items(routines, key = { it.routine.id }) { r ->
+        itemsIndexed(routines, key = { _, r -> r.routine.id }) { index, r ->
             val isNext = next?.routine?.id == r.routine.id
             val last = done.firstOrNull { it.session.routineId == r.routine.id }
+            var expanded by rememberSaveable(r.routine.id) { mutableStateOf(false) }
+            val arrow by animateFloatAsState(if (expanded) 180f else 0f, label = "arrow")
             GymCard(Modifier.fillMaxWidth(), borderColor = if (isNext) Emerald.copy(alpha = 0.6f) else Line) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { expanded = !expanded },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     LetterBadge(r.routine.letter, r.routine.color, 56, 26)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -199,6 +222,38 @@ private fun RoutinePicker(vm: TrainViewModel, onCreateRoutine: () -> Unit, onOpe
                             color = Muted, fontSize = 13.sp,
                         )
                     }
+                    IconButton(onClick = { expanded = !expanded }) {
+                        Icon(Icons.Default.ExpandMore, if (expanded) "Recolher" else "Ver exercícios", tint = Soft, modifier = Modifier.rotate(arrow))
+                    }
+                }
+                AnimatedVisibility(visible = expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                    Column(Modifier.padding(top = 10.dp)) {
+                        if (r.items.isEmpty()) {
+                            Text("Nenhum exercício ainda. Toque em Editar para adicionar.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
+                        }
+                        r.sortedItems.forEachIndexed { i, item ->
+                            RoutineItemLine(i + 1, catalog[item.exerciseId]?.name ?: item.exerciseId, item)
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, Line, RoundedCornerShape(12.dp)).padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton(onClick = { onOpenRoutine(r.routine.id) }) {
+                                Icon(Icons.Default.Edit, null, tint = Emerald, modifier = Modifier.size(18.dp))
+                                Text(" Editar", color = Emerald, fontWeight = FontWeight.SemiBold)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            IconButton(onClick = { vm.moveRoutine(r.routine.id, -1) }, enabled = index > 0) {
+                                Icon(Icons.Default.KeyboardArrowUp, "Subir ficha", tint = if (index > 0) Soft else Line)
+                            }
+                            IconButton(onClick = { vm.moveRoutine(r.routine.id, 1) }, enabled = index < routines.size - 1) {
+                                Icon(Icons.Default.KeyboardArrowDown, "Descer ficha", tint = if (index < routines.size - 1) Soft else Line)
+                            }
+                            IconButton(onClick = { confirmDelete = r }) {
+                                Icon(Icons.Default.Delete, "Excluir ficha", tint = Danger)
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 if (isNext) {
@@ -206,7 +261,32 @@ private fun RoutinePicker(vm: TrainViewModel, onCreateRoutine: () -> Unit, onOpe
                 } else {
                     SecondaryButton("Iniciar Treino ${r.routine.letter}", Modifier.fillMaxWidth(), icon = Icons.Default.PlayArrow, enabled = r.items.isNotEmpty()) { start(r.routine.id) }
                 }
-                if (r.items.isEmpty()) Text("Adicione exercícios na aba Fichas.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    }
+
+    confirmDelete?.let { r ->
+        ConfirmDialog(
+            "Excluir ${r.routine.title}?",
+            "A ficha e a lista de exercícios dela serão apagadas. Os treinos já feitos continuam no histórico.",
+            "Excluir", onDismiss = { confirmDelete = null }, danger = true,
+        ) { vm.deleteRoutine(r.routine.id); confirmDelete = null }
+    }
+}
+
+/** Uma linha da lista de exercícios da ficha: "1. Supino reto · 3 × 8-12 reps · 20 kg" + nota fixa. */
+@Composable
+private fun RoutineItemLine(n: Int, name: String, item: RoutineItemEntity) {
+    val mode = LoadMode.of(item.loadMode)
+    val load = if (mode != LoadMode.BODYWEIGHT && item.unit == Units.REPS && item.startWeight > 0) " · ${fmtKg(item.startWeight)} kg ${mode.short}" else ""
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text("$n.", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(26.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${item.sets} × ${fmtRange(item.repMin, item.repMax)} ${Units.label(item.unit)}$load", color = Muted, fontSize = 13.sp)
+            if (item.note.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.PushPin, null, tint = PinYellow, modifier = Modifier.size(12.dp).rotate(45f))
+                Text(" ${item.note}", color = PinYellow, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
