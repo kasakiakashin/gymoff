@@ -1,0 +1,123 @@
+package com.cadock.gym.ui.components
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.cadock.gym.data.catalog.EQUIPMENTS
+import com.cadock.gym.data.catalog.MUSCLE_GROUPS
+import com.cadock.gym.data.db.ExerciseEntity
+import com.cadock.gym.ui.theme.Amber
+import com.cadock.gym.ui.theme.Card
+import com.cadock.gym.ui.theme.Line
+import com.cadock.gym.ui.theme.Muted
+import kotlinx.coroutines.delay
+
+/** Busca visual: digitação (nome/apelido) ou só toques em grupo muscular + equipamento. */
+@Composable
+fun ExerciseBrowser(
+    onSelect: (ExerciseEntity) -> Unit,
+    modifier: Modifier = Modifier,
+    initialGroup: String? = null,
+    excludeId: String? = null,
+    header: @Composable (() -> Unit)? = null,
+    bottomPadding: Int = 24,
+) {
+    val container = LocalContainer.current
+    val catalog by container.repo.catalog.collectAsState()
+    var query by rememberSaveable { mutableStateOf("") }
+    var group by rememberSaveable { mutableStateOf(initialGroup) }
+    var equip by rememberSaveable { mutableStateOf<String?>(null) }
+    var results by remember { mutableStateOf<List<ExerciseEntity>>(emptyList()) }
+
+    LaunchedEffect(query, group, equip, catalog.size, catalog.hashCode()) {
+        delay(120)
+        results = container.repo.search(query, group, equip).filter { it.id != excludeId }
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomPadding.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(span = { GridItemSpan(2) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                header?.invoke()
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Buscar: voadora, pulley, leg 45...") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Limpar") }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = gymTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { SelectChip("Todos", group == null) { group = null } }
+                    items(MUSCLE_GROUPS) { g -> SelectChip(g, group == g) { group = if (group == g) null else g } }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(EQUIPMENTS) { e -> SelectChip(e, equip == e, selectedColor = Amber) { equip = if (equip == e) null else e } }
+                }
+                Text("${results.size} exercício(s)", color = Muted, fontSize = 12.sp)
+            }
+        }
+        items(results, key = { it.id }) { e -> ExerciseCardItem(e) { onSelect(e) } }
+    }
+}
+
+@Composable
+fun ExerciseCardItem(e: ExerciseEntity, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(Modifier.clip(shape).background(Card).border(1.dp, Line, shape).clickable(onClick = onClick)) {
+        ExerciseAnimator(e, Modifier.fillMaxWidth().aspectRatio(4f / 3f), showControls = false, cornerRadius = 0)
+        Column(Modifier.padding(10.dp)) {
+            Text(e.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
+            Text("${e.muscleGroup} · ${e.equipment}", color = Muted, fontSize = 11.sp, maxLines = 1)
+            val aliases = e.aliasList
+            if (aliases.isNotEmpty()) {
+                Text("Também: " + aliases.take(3).joinToString(", "), color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
