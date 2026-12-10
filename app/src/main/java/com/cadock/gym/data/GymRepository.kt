@@ -44,7 +44,15 @@ data class FinishSummary(
     val sets: Int,
     val volume: Double,
     val prs: List<PersonalRecord>,
-)
+    /** Séries válidas (sem aquecimento) planejadas na ficha. */
+    val plannedSets: Int = 0,
+    /** Séries válidas concluídas, limitadas ao planejado por exercício (séries extras não compensam as puladas). */
+    val completedSets: Int = 0,
+) {
+    /** 0–100, arredondado para baixo: 99,6% continua "quase lá". */
+    val completionPct: Int get() = if (plannedSets <= 0) 100 else (completedSets * 100 / plannedSets).coerceIn(0, 100)
+    val complete: Boolean get() = completedSets >= plannedSets
+}
 
 val ROUTINE_COLORS = listOf(0xFF38BDF8, 0xFFA78BFA, 0xFFFB923C, 0xFFF472B6, 0xFFFACC15, 0xFF34D399, 0xFFF87171, 0xFF94A3B8)
 
@@ -321,9 +329,15 @@ class GymRepository(
         val prs = mutableListOf<PersonalRecord>()
         var volume = 0.0
         var setsDone = 0
+        var planned = 0
+        var completed = 0
         for (sx in full.sortedExercises) {
             val valid = sx.sets.filter { it.done && !it.warmup }
             setsDone += valid.size
+            // Exercício trocado na "Máquina ocupada" conta normalmente: o plano é da posição na ficha
+            val plan = if (sx.ex.plannedSets > 0) sx.ex.plannedSets else sx.sets.count { !it.warmup }.coerceAtLeast(1)
+            planned += plan
+            completed += minOf(valid.size, plan)
             if (sx.ex.unit != Units.REPS) continue
             val work = valid.filter { it.reps > 0 }
             val vol = work.sumOf { it.weight * it.reps }
@@ -341,7 +355,7 @@ class GymRepository(
             prsJson = AppJson.encodeToString(prs.toList()),
         )
         sDao.update(done)
-        return FinishSummary(done, done.durationSec, setsDone, volume, prs)
+        return FinishSummary(done, done.durationSec, setsDone, volume, prs, planned, completed)
     }
 
     companion object {

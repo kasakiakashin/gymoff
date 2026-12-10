@@ -59,7 +59,7 @@ fun buildSearchText(name: String, nameEn: String, aliases: List<String>) =
     normalize((listOf(name, nameEn) + aliases).joinToString(" | "))
 
 /** Versão do catálogo embutido: aumente para re-popular após mudar traduções. */
-const val CATALOG_VERSION = 1
+const val CATALOG_VERSION = 2
 
 object CatalogLoader {
     fun loadFromAssets(context: Context): List<ExerciseEntity> {
@@ -82,6 +82,7 @@ object CatalogLoader {
             muscleGroup = group,
             equipment = EQUIP_MAP[equipment] ?: "Outros",
             category = category ?: "strength",
+            mechanic = mechanic ?: "",
             level = level,
             primaryMuscles = ExerciseEntity.join(primaryMuscles),
             secondaryMuscles = ExerciseEntity.join(secondaryMuscles),

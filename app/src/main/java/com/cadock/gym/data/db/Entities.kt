@@ -24,6 +24,8 @@ data class ExerciseEntity(
     val muscleGroup: String = "Outros",
     val equipment: String = "Outros",
     val category: String = "strength",
+    /** "compound" | "isolation" | "" (desconhecido) — vem do free-exercise-db. */
+    val mechanic: String = "",
     val level: String? = null,
     val primaryMuscles: String = "",
     val secondaryMuscles: String = "",

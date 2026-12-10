@@ -31,6 +31,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +63,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -100,6 +103,12 @@ import com.cadock.gym.data.db.SetEntity
 import com.cadock.gym.data.db.Units
 import com.cadock.gym.ui.Stats
 import com.cadock.gym.ui.components.BigButton
+import com.cadock.gym.ui.components.CardTag
+import com.cadock.gym.ui.components.SelectChip
+import com.cadock.gym.data.catalog.MovementPattern
+import com.cadock.gym.data.catalog.SubstituteRanker
+import com.cadock.gym.data.catalog.mechanicOf
+import com.cadock.gym.data.catalog.movementPattern
 import com.cadock.gym.ui.components.BorderedBox
 import com.cadock.gym.ui.components.ConfirmDialog
 import com.cadock.gym.ui.components.ExerciseAnimator
@@ -586,22 +595,48 @@ private fun ProgressBadge(showWeight: Boolean, step: Double, onBump: () -> Unit)
 private fun SwapSheet(sx: SessionExerciseWithSets, vm: TrainViewModel, onDismiss: () -> Unit) {
     val catalog by LocalContainer.current.repo.catalog.collectAsState()
     val original = catalog[sx.ex.originalExerciseId]
+    // O movimento a substituir é o da ficha (mesmo se já houve troca hoje)
+    val busy = original ?: catalog[sx.ex.exerciseId]
+    val pattern = remember(busy?.id) { busy?.let(::movementPattern) ?: MovementPattern.OTHER }
+    val mechanic = remember(busy?.id) { busy?.let { mechanicOf(it, pattern) } ?: "compound" }
+    var recommended by rememberSaveable { mutableStateOf(true) }
+    val mechanicLabel = if (mechanic == "isolation") "isolado" else "composto"
+
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = com.cadock.gym.ui.theme.Card) {
         ExerciseBrowser(
             initialGroup = original?.muscleGroup?.takeIf { it != "Outros" },
             excludeId = sx.ex.exerciseId,
             onSelect = { vm.substitute(sx.ex.id, it.id); onDismiss() },
+            showGroupChips = !recommended,
+            rankKey = recommended,
+            rank = if (recommended && busy != null) { list ->
+                SubstituteRanker.rank(busy, list.filter { it.id != busy.id }).map { (e, tier) ->
+                    e to when (tier) {
+                        SubstituteRanker.SAME_MOVEMENT -> CardTag("Mesmo movimento", Emerald)
+                        SubstituteRanker.SAME_MOVEMENT_SAME_EQUIP -> CardTag("Mesmo movimento · ${e.equipment}", Emerald)
+                        else -> CardTag("Mesmo músculo · ${if (mechanicOf(e) == "isolation") "isolado" else "composto"}", Muted)
+                    }
+                }
+            } else null,
+            emptyText = if (recommended) "Nenhuma sugestão para esse movimento. Toque em \"Todos do grupo muscular\"." else null,
             header = {
                 Text("Máquina ocupada", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 BorderedBox(Amber, Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text("Trocando ${sx.ex.name} só hoje. A ficha original não muda; a carga de hoje fica no histórico do substituto.", fontSize = 14.sp)
+                        if (pattern != MovementPattern.OTHER) {
+                            Text("Movimento: ${pattern.label} · $mechanicLabel", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                        }
                         if (sx.ex.substituted && original != null) {
                             SecondaryButton("Voltar para ${original.name}", Modifier.fillMaxWidth().padding(top = 8.dp), icon = Icons.Default.Undo) {
                                 vm.substitute(sx.ex.id, sx.ex.originalExerciseId); onDismiss()
                             }
                         }
                     }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelectChip("Recomendados (mesmo movimento)", recommended) { recommended = true }
+                    SelectChip("Todos do grupo muscular", !recommended) { recommended = false }
                 }
             },
         )
@@ -610,28 +645,90 @@ private fun SwapSheet(sx: SessionExerciseWithSets, vm: TrainViewModel, onDismiss
 
 // ───────────────────────── Resumo final ─────────────────────────
 
+private val Coral = Color(0xFFF97316)
+
+/** Avaliação do treino pela % da ficha cumprida. */
+private enum class Verdict(val color: Color, val icon: androidx.compose.ui.graphics.vector.ImageVector, val phrases: List<Pair<String, String>>) {
+    COMPLETE(
+        Emerald, Icons.Default.EmojiEvents,
+        listOf(
+            "Treino pago sem migué!" to "100% da ficha esmagada. Hoje a barriga sentiu!",
+            "Missão cumprida!" to "Nenhum exercício ficou pra trás. Consistência absurda.",
+            "Respeita o processo!" to "Ficha zerada com sucesso. Agora é água, proteína e descanso.",
+        ),
+    ),
+    ALMOST(
+        Amber, Icons.Default.WarningAmber,
+        listOf(
+            "Quase lá, mas fugiu do finalzinho, né?" to "Treinou bem, só faltou honrar os últimos exercícios.",
+            "Faltou pouco pra zerar!" to "Deixou exercício na mesa hoje. Na próxima não pula!",
+        ),
+    ),
+    SOFT(
+        Coral, Icons.Default.LocalFireDepartment,
+        listOf(
+            "Hoje você malhou fofo, parabéns! 🧸" to "Faltou metade da ficha. Veio só passear no ar-condicionado?",
+            "Treino pela metade não seca barriga!" to "O resto dos exercícios ficou pra próxima encarnação?",
+            "Modo passeio ativado!" to "Com essa quantidade de séries, nem o suor apareceu direito.",
+        ),
+    );
+
+    companion object {
+        fun of(f: FinishSummary) = when {
+            f.complete -> COMPLETE
+            f.completionPct >= 70 -> ALMOST
+            else -> SOFT
+        }
+    }
+}
+
 @Composable
 private fun FinishDialog(f: FinishSummary, onClose: () -> Unit, onCalendar: () -> Unit) {
+    val verdict = Verdict.of(f)
+    // Sorteia a frase uma vez por treino finalizado (não muda ao recompor)
+    val (title, line) = remember(f.session.id) { verdict.phrases.random() }
     Dialog(onDismissRequest = onClose) {
-        GymCard(Modifier.fillMaxWidth(), padding = PaddingValues(20.dp)) {
+        GymCard(Modifier.fillMaxWidth(), padding = PaddingValues(20.dp), borderColor = verdict.color.copy(alpha = 0.5f)) {
             val t = rememberInfiniteTransition(label = "pop")
             val s by t.animateFloat(0.95f, 1.08f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "s")
             Box(
-                Modifier.align(Alignment.CenterHorizontally).size(84.dp).scale(if (f.prs.isNotEmpty()) s else 1f)
-                    .clip(CircleShape).background(Emerald.copy(alpha = 0.15f)),
+                Modifier.align(Alignment.CenterHorizontally).size(84.dp).scale(if (verdict == Verdict.COMPLETE) s else 1f)
+                    .clip(CircleShape).background(verdict.color.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(if (f.prs.isNotEmpty()) Icons.Default.EmojiEvents else Icons.Default.Check, null, tint = Emerald, modifier = Modifier.size(46.dp))
+                Icon(
+                    verdict.icon, null,
+                    // "Fogo apagando": chama desbotada e caída para o lado
+                    tint = if (verdict == Verdict.SOFT) verdict.color.copy(alpha = 0.55f) else verdict.color,
+                    modifier = Modifier.size(46.dp).rotate(if (verdict == Verdict.SOFT) -20f else 0f),
+                )
             }
             Text(
-                if (f.prs.isNotEmpty()) "Novo recorde!" else "Mandou bem!", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
+                title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = verdict.color, lineHeight = 28.sp,
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = TextAlign.Center,
             )
-            Text(f.session.title.ifBlank { "Treino ${f.session.letter}" }, color = Muted, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(line, color = Soft, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center)
+            Text(
+                f.session.title.ifBlank { "Treino ${f.session.letter}" }, color = Muted, fontSize = 13.sp,
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = TextAlign.Center,
+            )
+
+            // Quanto da ficha foi cumprido
+            Text(
+                "${f.completedSets}/${f.plannedSets} séries (${f.completionPct}% da ficha)",
+                fontWeight = FontWeight.Bold, fontSize = 15.sp, color = verdict.color,
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp), textAlign = TextAlign.Center,
+            )
+            LinearProgressIndicator(
+                progress = { f.completionPct / 100f },
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(8.dp).clip(RoundedCornerShape(4.dp)),
+                color = verdict.color, trackColor = Card2, gapSize = 0.dp, drawStopIndicator = {},
+            )
+
+            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Stat("Tempo", fmtDuration(f.durationSec), Modifier.weight(1f))
-                Stat("Séries", "${f.sets}", Modifier.weight(1f))
                 Stat("Volume", "${fmtKg(f.volume)} kg", Modifier.weight(1f))
+                Stat("Recordes", "${f.prs.size}", Modifier.weight(1f))
             }
             f.prs.forEach { p ->
                 BorderedBox(Emerald, Modifier.fillMaxWidth().padding(top = 8.dp)) {
