@@ -44,9 +44,13 @@ object Stats {
     }
 
     fun suggestNext(routines: List<RoutineWithItems>, done: List<SessionFull>): RoutineWithItems? {
-        if (routines.isEmpty()) return null
-        val last = done.firstOrNull() ?: return routines.first()
+        // Ficha sem exercícios não pode ser sugerida (o botão Iniciar fica desabilitado)
+        val usable = routines.filter { it.items.isNotEmpty() }
+        if (usable.isEmpty()) return null
+        val last = done.firstOrNull() ?: return usable.first()
         val i = routines.indexOfFirst { it.routine.id == last.session.routineId }
-        return if (i == -1) routines.first() else routines[(i + 1) % routines.size]
+        if (i == -1) return usable.first()
+        // Próxima ficha com exercícios depois da última feita, dando a volta na lista
+        return (1..routines.size).map { routines[(i + it) % routines.size] }.first { it.items.isNotEmpty() }
     }
 }

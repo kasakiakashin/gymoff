@@ -58,6 +58,7 @@ fun ExerciseBrowser(
     modifier: Modifier = Modifier,
     initialGroup: String? = null,
     excludeId: String? = null,
+    excludeIds: Set<String> = emptySet(),
     header: @Composable (() -> Unit)? = null,
     bottomPadding: Int = 24,
     showGroupChips: Boolean = true,
@@ -73,9 +74,10 @@ fun ExerciseBrowser(
     var equip by rememberSaveable { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<Pair<ExerciseEntity, CardTag?>>>(emptyList()) }
 
-    LaunchedEffect(query, group, equip, catalog.size, catalog.hashCode(), showGroupChips, rankKey) {
+    LaunchedEffect(query, group, equip, catalog.size, catalog.hashCode(), showGroupChips, rankKey, excludeId, excludeIds) {
         delay(120)
-        val found = container.repo.search(query, if (showGroupChips) group else null, equip).filter { it.id != excludeId }
+        val blocked = if (excludeId != null) excludeIds + excludeId else excludeIds
+        val found = container.repo.search(query, if (showGroupChips) group else null, equip).filter { it.id !in blocked }
         results = rank?.invoke(found) ?: found.map { it to null }
     }
 

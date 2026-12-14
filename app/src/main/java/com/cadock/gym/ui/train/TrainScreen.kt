@@ -375,7 +375,10 @@ private fun ActiveWorkout(vm: TrainViewModel, full: SessionFull) {
             ExerciseDetail(id, compact = true)
         }
     }
-    swapFor?.let { sx -> SwapSheet(sx, vm) { swapFor = null } }
+    val activeExerciseIds = remember(exercises) {
+        exercises.flatMap { listOf(it.ex.exerciseId, it.ex.originalExerciseId) }.toSet()
+    }
+    swapFor?.let { sx -> SwapSheet(sx, activeExerciseIds, vm) { swapFor = null } }
     confirmFinish?.let { msg ->
         ConfirmDialog("Finalizar treino", msg, if (doneCount == 0) "Descartar" else "Finalizar", { confirmFinish = null }, danger = doneCount == 0) {
             if (doneCount == 0) vm.cancel(ctx) else vm.finishSession(ctx)
@@ -404,7 +407,9 @@ private fun ExerciseCard(
     val sets = sx.sortedSets
     val allDone = sets.isNotEmpty() && sets.all { it.done }
     val lastDone = last?.doneSets.orEmpty()
-    val progress = ex.unit == Units.REPS && last != null && last.validSets.isNotEmpty() && last.validSets.all { it.reps >= ex.repMax }
+    // Só sugere subir a carga se a última vez fez TODAS as séries planejadas no topo da faixa
+    val progress = ex.unit == Units.REPS && last != null && last.validSets.isNotEmpty() &&
+        last.validSets.size >= last.ex.plannedSets.coerceAtLeast(1) && last.validSets.all { it.reps >= ex.repMax }
     var editWeight by remember { mutableStateOf<SetEntity?>(null) }
     var editReps by remember { mutableStateOf<SetEntity?>(null) }
     // Exercício concluído fica recolhido numa linha só (toque para reabrir)
@@ -592,33 +597,40 @@ private fun ProgressBadge(showWeight: Boolean, step: Double, onBump: () -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwapSheet(sx: SessionExerciseWithSets, vm: TrainViewModel, onDismiss: () -> Unit) {
+private fun SwapSheet(
+    sx: SessionExerciseWithSets,
+    activeExerciseIds: Set<String>,
+    vm: TrainViewModel,
+    onDismiss: () -> Unit,
+) {
     val catalog by LocalContainer.current.repo.catalog.collectAsState()
     val original = catalog[sx.ex.originalExerciseId]
     // O movimento a substituir é o da ficha (mesmo se já houve troca hoje)
     val busy = original ?: catalog[sx.ex.exerciseId]
     val pattern = remember(busy?.id) { busy?.let(::movementPattern) ?: MovementPattern.OTHER }
     val mechanic = remember(busy?.id) { busy?.let { mechanicOf(it, pattern) } ?: "compound" }
-    var recommended by rememberSaveable { mutableStateOf(true) }
+    var directOnly by rememberSaveable { mutableStateOf(true) }
     val mechanicLabel = if (mechanic == "isolation") "isolado" else "composto"
+    val blockedIds = remember(activeExerciseIds, sx.ex.exerciseId, busy?.id) {
+        activeExerciseIds + setOfNotNull(sx.ex.exerciseId, busy?.id)
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = com.cadock.gym.ui.theme.Card) {
         ExerciseBrowser(
-            initialGroup = original?.muscleGroup?.takeIf { it != "Outros" },
-            excludeId = sx.ex.exerciseId,
+            initialGroup = busy?.muscleGroup?.takeIf { it != "Outros" },
+            excludeIds = blockedIds,
             onSelect = { vm.substitute(sx.ex.id, it.id); onDismiss() },
-            showGroupChips = !recommended,
-            rankKey = recommended,
-            rank = if (recommended && busy != null) { list ->
-                SubstituteRanker.rank(busy, list.filter { it.id != busy.id }).map { (e, tier) ->
+            showGroupChips = !directOnly,
+            rankKey = directOnly to blockedIds,
+            rank = if (directOnly && busy != null) { list ->
+                SubstituteRanker.rank(busy, list, excludeIds = blockedIds).map { (e, tier) ->
                     e to when (tier) {
-                        SubstituteRanker.SAME_MOVEMENT -> CardTag("Mesmo movimento", Emerald)
-                        SubstituteRanker.SAME_MOVEMENT_SAME_EQUIP -> CardTag("Mesmo movimento · ${e.equipment}", Emerald)
-                        else -> CardTag("Mesmo músculo · ${if (mechanicOf(e) == "isolation") "isolado" else "composto"}", Muted)
+                        SubstituteRanker.DIRECT_PRIORITY -> CardTag("Equivalente direto", Emerald)
+                        else -> CardTag("Mesmo movimento · ${e.equipment}", Sky)
                     }
                 }
             } else null,
-            emptyText = if (recommended) "Nenhuma sugestão para esse movimento. Toque em \"Todos do grupo muscular\"." else null,
+            emptyText = if (directOnly) "Nenhum equivalente direto disponível. Toque em \"Todos do músculo\"." else null,
             header = {
                 Text("Máquina ocupada", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 BorderedBox(Amber, Modifier.fillMaxWidth()) {
@@ -635,8 +647,8 @@ private fun SwapSheet(sx: SessionExerciseWithSets, vm: TrainViewModel, onDismiss
                     }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SelectChip("Recomendados (mesmo movimento)", recommended) { recommended = true }
-                    SelectChip("Todos do grupo muscular", !recommended) { recommended = false }
+                    SelectChip("Equivalentes diretos", directOnly) { directOnly = true }
+                    SelectChip("Todos do músculo", !directOnly) { directOnly = false }
                 }
             },
         )

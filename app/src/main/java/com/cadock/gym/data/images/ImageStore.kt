@@ -80,7 +80,8 @@ class ImageStore(private val context: Context, private val scope: CoroutineScope
         val target = File(dir(id), path.substringAfterLast('/'))
         if (target.exists() && target.length() > 0) return true
         target.parentFile?.mkdirs()
-        val tmp = File(target.parentFile, target.name + ".part")
+        // Nome temporário único: o pacote em segundo plano e o download sob demanda podem buscar o mesmo arquivo ao mesmo tempo
+        val tmp = File(target.parentFile, "${target.name}.${Thread.currentThread().id}.${System.nanoTime()}.part")
         return try {
             val conn = (URL(BASE_URL + path).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
@@ -92,7 +93,7 @@ class ImageStore(private val context: Context, private val scope: CoroutineScope
             } finally {
                 conn.disconnect()
             }
-            tmp.renameTo(target)
+            if (target.exists() && target.length() > 0) { tmp.delete(); true } else tmp.renameTo(target)
         } catch (t: Throwable) {
             tmp.delete()
             false
@@ -116,7 +117,7 @@ class ImageStore(private val context: Context, private val scope: CoroutineScope
     }
 
     /** Pacote completo em segundo plano, com prioridade para os exercícios das fichas e traduzidos. */
-    fun downloadAll(all: List<ExerciseEntity>, priorityIds: Set<String>) {
+    fun downloadAll(all: List<ExerciseEntity>, priorityIds: Set<String>, requireUnmetered: Boolean = false) {
         if (bulkJob?.isActive == true) return
         bulkJob = scope.launch(Dispatchers.IO) {
             val ordered = all.sortedByDescending { (if (it.id in priorityIds) 2 else 0) + (if (it.translated) 1 else 0) }
@@ -128,7 +129,8 @@ class ImageStore(private val context: Context, private val scope: CoroutineScope
             tasks.filter { (id, p) -> !File(dir(id), p.substringAfterLast('/')).exists() }
                 .chunked(60)
                 .forEach { chunk ->
-                    if (!isActive || !isOnline()) return@forEach
+                    // Para se cair a internet ou se sair do Wi-Fi com "Somente Wi-Fi" ligado
+                    if (!isActive || !isOnline(requireUnmetered)) return@forEach
                     chunk.map { (id, p) ->
                         async { sem.withPermit { if (downloadOne(id, p)) done.incrementAndGet() else failed.incrementAndGet() } }
                     }.awaitAll()
@@ -141,14 +143,15 @@ class ImageStore(private val context: Context, private val scope: CoroutineScope
     /** Salva fotos do usuário (galeria/câmera) redimensionadas, substituindo as anteriores. */
     suspend fun saveUserImages(id: String, uris: List<Uri>): Int = withContext(Dispatchers.IO) {
         val d = dir(id).apply { mkdirs() }
-        d.listFiles { f -> f.name.startsWith("user_") }?.forEach { it.delete() }
-        var n = 0
-        uris.take(2).forEach { uri ->
-            val bmp = decodeScaled(uri, 900) ?: return@forEach
+        // Decodifica antes de apagar: se nenhuma foto nova abrir, as atuais ficam
+        val bitmaps = uris.take(2).mapNotNull { decodeScaled(it, 900) }
+        val existing = d.listFiles { f -> f.name.startsWith("user_") }.orEmpty()
+        if (bitmaps.isEmpty()) return@withContext existing.size
+        existing.forEach { it.delete() }
+        bitmaps.forEachIndexed { n, bmp ->
             FileOutputStream(File(d, "user_$n.jpg")).use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-            n++
         }
-        n
+        bitmaps.size
     }
 
     fun clearUserImages(id: String) {

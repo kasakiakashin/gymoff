@@ -50,7 +50,7 @@ class AppContainer(context: Context) {
             val (done, total) = images.countDownloaded(all)
             if (done >= total) return@launch
             val priority = db.routines().getAllItems().map { it.exerciseId }.toSet()
-            images.downloadAll(all, priority)
+            images.downloadAll(all, priority, requireUnmetered = !force && s.wifiOnly)
         }
     }
 }

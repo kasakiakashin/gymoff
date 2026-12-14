@@ -81,14 +81,31 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
         }
         if (b.app != BackupFile.APP_ID) error("Este arquivo não é um backup deste app")
         val exDao = db.exercises()
+
+        // 1) Valida e decodifica tudo ANTES de apagar qualquer coisa: um arquivo corrompido não pode custar os dados atuais
+        val newImages: Map<String, List<ByteArray>> = try {
+            b.userImages.mapValues { (_, list) -> list.map { Base64.decode(it, Base64.DEFAULT) } }
+        } catch (t: Throwable) {
+            error("Arquivo de backup inválido (fotos corrompidas)")
+        }
+        val routineIds = b.routines.map { it.id }.toSet()
+        val sessionIds = b.sessions.map { it.id }.toSet()
+        val sessionExIds = b.sessionExercises.map { it.id }.toSet()
+        if (b.routineItems.any { it.routineId !in routineIds } ||
+            b.sessionExercises.any { it.sessionId !in sessionIds } ||
+            b.sets.any { it.sessionExerciseId !in sessionExIds }
+        ) error("Arquivo de backup inválido (registros sem vínculo)")
+
+        // Fotos atuais (apagadas só depois que o banco for gravado com sucesso)
+        val oldImageIds = (exDao.getCustom() + exDao.getWithUserData()).filter { it.userImageCount > 0 }.map { it.id }.toSet()
+
+        // 2) Banco: tudo ou nada
         db.withTransaction {
             db.sessions().deleteAll()
             db.routines().deleteAll()
-            exDao.getCustom().forEach { repo.images.clearUserImages(it.id) }
             exDao.deleteAllCustom()
             // limpa dados do usuário no catálogo
             exDao.getWithUserData().forEach { e ->
-                repo.images.clearUserImages(e.id)
                 exDao.upsert(
                     e.copy(userAliases = "", userImageCount = 0, searchText = buildSearchText(e.name, e.nameEn, ExerciseEntity.split(e.aliases)))
                 )
@@ -99,8 +116,7 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
                     exDao.upsert(e.copy(userAliases = aliases, searchText = buildSearchText(e.name, e.nameEn, ExerciseEntity.split(e.aliases) + ExerciseEntity.split(aliases))))
                 }
             }
-            b.userImages.forEach { (id, list) ->
-                list.forEachIndexed { i, b64 -> repo.images.writeUserImageBytes(id, i, Base64.decode(b64, Base64.DEFAULT)) }
+            newImages.forEach { (id, list) ->
                 exDao.get(id)?.let { exDao.upsert(it.copy(userImageCount = list.size, updatedAt = System.currentTimeMillis())) }
             }
             db.routines().insertRoutines(b.routines)
@@ -109,6 +125,11 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
             db.sessions().insertExercises(b.sessionExercises)
             db.sessions().insertAllSets(b.sets)
         }
+
+        // 3) Arquivos de foto: troca as antigas pelas do backup
+        (oldImageIds + newImages.keys).forEach { repo.images.clearUserImages(it) }
+        newImages.forEach { (id, list) -> list.forEachIndexed { i, bytes -> repo.images.writeUserImageBytes(id, i, bytes) } }
+
         ImportResult(b.routines.size, b.sessions.count { it.status == SessionEntity.STATUS_DONE })
     }
 
@@ -142,7 +163,7 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
                         if (withW) num(st.weight) else "", mode.label,
                         if (withW) num(mode.total(st.weight, sx.ex.barWeight)) else "",
                         st.reps.toString(), Units.label(sx.ex.unit),
-                        if (isReps) num(st.weight * st.reps) else "", sx.ex.note,
+                        if (isReps) num(mode.total(st.weight, sx.ex.barWeight) * st.reps) else "", sx.ex.note,
                     )
                     sb.append(row.joinToString(";") { cell(it) }).append("\r\n")
                     rows++

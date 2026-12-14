@@ -80,6 +80,8 @@ class RestTimerService : Service() {
                 val sec = intent.getIntExtra("sec", 60)
                 val label = intent.getStringExtra("label") ?: ""
                 val st = TimerState(System.currentTimeMillis() + sec * 1000L, sec, label)
+                // Novo descanso durante o aviso de "concluído" do anterior: some com o aviso antigo
+                getSystemService(NotificationManager::class.java).cancel(NOTIF_DONE)
                 RestTimer.set(st)
                 goForeground(st)
                 startTicking()

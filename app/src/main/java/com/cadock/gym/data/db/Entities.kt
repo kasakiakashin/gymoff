@@ -128,6 +128,9 @@ data class SessionExerciseEntity(
     val plannedSets: Int,
 ) {
     val substituted get() = exerciseId != originalExerciseId
+
+    /** Carga real da série: "por lado"/"por halter" × 2 (+ barra). Volume e recordes usam este valor. */
+    fun totalLoad(s: SetEntity) = LoadMode.of(loadMode).total(s.weight, barWeight)
 }
 
 @Serializable

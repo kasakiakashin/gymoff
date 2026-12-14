@@ -115,7 +115,7 @@ private val RULES = listOf(
 
     // Costas
     Rule(MovementPattern.SHOULDER_LATERAL, BACK, "upright"),
-    Rule(MovementPattern.BACK_VERTICAL_PULL, BACK, "pulldown", "pull down", "pull up", "pullup", "chin", "puxada", "barra fixa", "lat pull", "muscle up"),
+    Rule(MovementPattern.BACK_VERTICAL_PULL, BACK, "pulldown", "pull down", "pull up", "pullup", "chin", "puxada", "barra fixa", "lat pull", "muscle up", "high row"),
     Rule(MovementPattern.BACK_HORIZONTAL_ROW, BACK, "row", "remada", "cavalinho", "t bar", "seal"),
     Rule(MovementPattern.BACK_LOWER, BACK, "hyperextension", "extensao lombar", "back extension", "superman", "good morning", "deadlift", "terra", "rack pull"),
 
@@ -158,42 +158,116 @@ fun mechanicOf(e: ExerciseEntity, pattern: MovementPattern = movementPattern(e))
     e.mechanic.ifBlank { if (pattern.isolation) "isolation" else "compound" }
 
 /**
- * Ordena substitutos para "Máquina ocupada":
- * 1. Mesmo padrão de movimento, equipamento diferente (Supino barra ocupado → halteres, máquina, Smith…)
- * 2. Mesmo padrão de movimento, mesmo equipamento
- * 3. Mesmo grupo muscular e mesma mecânica (composto/isolado)
- * Exercícios que não se encaixam em nenhum nível ficam de fora.
+ * Filtra e ordena substitutos diretos para "Máquina ocupada":
+ * 1. Exclui o exercício ocupado e qualquer exercício já presente na ficha/treino ativo ([excludeIds]).
+ * 2. Corte rígido: mantém exclusivamente o mesmo [MovementPattern] e mesma mecânica (compound vs isolation).
+ * 3. Prioridade 1 (Idioma e Relevância): traduzidos em PT-BR (e personalizados) sempre acima de não traduzidos;
+ *    variações obscuras, de reabilitação ou não comerciais em inglês são excluídas.
+ * 4. Prioridade 2 (Equipamento Prático):
+ *    - Ocupado em Polia/Máquina → prioriza Polia e Máquina, deixando Peso Corporal por último.
+ *    - Ocupado em Barra livre → prioriza Máquina (incl. Smith/Hack) e Halteres, depois Polia, Barra e Peso Corporal.
+ * 5. Limita o resultado a no máximo [maxResults] sugestões práticas (padrão 10, dentro da faixa 8–12).
  */
 object SubstituteRanker {
-    const val SAME_MOVEMENT = 0
-    const val SAME_MOVEMENT_SAME_EQUIP = 1
-    const val SAME_MECHANIC = 2
+    const val DIRECT_PRIORITY = 0
+    const val DIRECT_SECONDARY = 1
 
-    fun tier(busy: ExerciseEntity, busyPattern: MovementPattern, busyMechanic: String, c: ExerciseEntity): Int? {
+    const val MAX_DIRECT_RESULTS = 10
+    private const val MIN_PT_DIRECT_SUFFICIENT = 4
+
+    private val NON_GYM_CATEGORIES = setOf("stretching", "plyometrics", "strongman", "olympic weightlifting")
+
+    /** Palavras-chave de variações obscuras/reabilitação/acessórios atípicos a excluir no modo "Equivalentes diretos". */
+    private val OBSCURE_KEYWORDS = listOf(
+        "chair", "gironda", "sternum", "rocky", "scapular", "side to side",
+        "band", "bands", "chain", "chains", "bosu", "ball", "physioball", "towel", "plate movers",
+        "janda", "frankenstein", "zercher", "jefferson", "guillotine", "neck press",
+        "bradford", "cuban", "spell caster", "car drivers", "anti gravity",
+        "kipping", "muscle up", "pistol", "clock", "frog", "cocoons", "wind sprints",
+        "isometric", "pin press", "board press", "floor press", "off pins", "speed ",
+        "to a bench", "behind the neck", "behind neck", "mixed grip",
+        "body up", "body tricep", "tate", "jm press", "zottman", "gorilla",
+        "judo", "assisted", "rehab", "balance", "jump", "hop", "sprint",
+        "throw", "slam", "carry", "drag", "sled", "atlas", "keg", "prowler",
+        "sandbag", "wipers", "hanging bar", "no hyperextension", "iron cross",
+        "around the worlds", "clean and", "snatch", "power clean", "squat jerk",
+    )
+
+    fun isDirectEquivalent(busy: ExerciseEntity, busyPattern: MovementPattern, busyMechanic: String, c: ExerciseEntity): Boolean {
+        if (busyPattern == MovementPattern.OTHER) return false
         val p = movementPattern(c)
-        if (busyPattern != MovementPattern.OTHER && p == busyPattern) {
-            return if (c.equipment != busy.equipment) SAME_MOVEMENT else SAME_MOVEMENT_SAME_EQUIP
+        if (p != busyPattern) return false
+        if (mechanicOf(c, p) != busyMechanic) return false
+        if (c.category in NON_GYM_CATEGORIES && !c.isCustom) return false
+        if (!c.translated && !c.isCustom) {
+            if (c.equipment == "Outros") return false
+            val text = textOf(c)
+            if (OBSCURE_KEYWORDS.any { text.contains(" $it") }) return false
         }
-        if (c.muscleGroup == busy.muscleGroup && mechanicOf(c, p) == busyMechanic) return SAME_MECHANIC
-        return null
+        return true
     }
 
-    /** Mantém a ordem de relevância da busca dentro de cada nível (sort estável). */
-    fun rank(busy: ExerciseEntity, candidates: List<ExerciseEntity>): List<Pair<ExerciseEntity, Int>> {
+    /** Menor = mais prático para academia comercial dado o equipamento ocupado. */
+    fun equipmentRank(busyEquipment: String, candidateEquipment: String): Int = when (busyEquipment) {
+        "Polia", "Máquina" -> when (candidateEquipment) {
+            "Polia", "Máquina" -> 0
+            "Halter" -> 1
+            "Barra" -> 2
+            "Peso Corporal" -> 3
+            else -> 4
+        }
+        "Barra" -> when (candidateEquipment) {
+            "Máquina", "Halter" -> 0
+            "Polia" -> 1
+            "Barra" -> 2
+            "Peso Corporal" -> 3
+            else -> 4
+        }
+        "Halter" -> when (candidateEquipment) {
+            "Máquina", "Polia" -> 0
+            "Barra" -> 1
+            "Halter" -> 2
+            "Peso Corporal" -> 3
+            else -> 4
+        }
+        else -> when (candidateEquipment) {
+            "Máquina", "Polia" -> 0
+            "Halter", "Barra" -> 1
+            "Peso Corporal" -> 2
+            else -> 3
+        }
+    }
+
+    /** Mantém a ordem de relevância da busca nos empates (sort estável). */
+    fun rank(
+        busy: ExerciseEntity,
+        candidates: List<ExerciseEntity>,
+        excludeIds: Set<String> = emptySet(),
+        maxResults: Int = MAX_DIRECT_RESULTS,
+    ): List<Pair<ExerciseEntity, Int>> {
         val bp = movementPattern(busy)
         val bm = mechanicOf(busy, bp)
-        return candidates.mapNotNull { c -> tier(busy, bp, bm, c)?.let { c to it } }
-            .sortedWith(compareBy({ it.second }, { gymFit(it.first) }))
-    }
+        val blocked = excludeIds + busy.id
 
-    /** Dentro de cada nível: equipamento de academia primeiro, depois peso corporal, depois o resto (pliometria, strongman…). */
-    private fun gymFit(e: ExerciseEntity): Int {
-        val equip = when (e.equipment) {
-            "Máquina", "Halter", "Barra", "Polia" -> 0
-            "Peso Corporal" -> 1
-            else -> 2
+        val eligible = candidates.filter { c ->
+            c.id !in blocked && isDirectEquivalent(busy, bp, bm, c)
         }
-        val sport = if (e.category in setOf("plyometrics", "strongman", "olympic weightlifting")) 3 else 0
-        return equip + sport
+
+        val ptEligible = eligible.filter { it.translated || it.isCustom }
+        val pool = if (ptEligible.size >= MIN_PT_DIRECT_SUFFICIENT) ptEligible else eligible
+
+        return pool
+            .sortedWith(
+                compareBy<ExerciseEntity>(
+                    { if (it.translated || it.isCustom) 0 else 1 },
+                    { equipmentRank(busy.equipment, it.equipment) },
+                    { if (it.equipment == busy.equipment) 1 else 0 },
+                )
+            )
+            .take(maxResults)
+            .map { e ->
+                val tier = if (equipmentRank(busy.equipment, e.equipment) <= 1) DIRECT_PRIORITY else DIRECT_SECONDARY
+                e to tier
+            }
     }
 }

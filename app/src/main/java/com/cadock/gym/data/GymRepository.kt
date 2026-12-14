@@ -340,10 +340,10 @@ class GymRepository(
             completed += minOf(valid.size, plan)
             if (sx.ex.unit != Units.REPS) continue
             val work = valid.filter { it.reps > 0 }
-            val vol = work.sumOf { it.weight * it.reps }
+            val vol = work.sumOf { sx.ex.totalLoad(it) * it.reps }
             volume += vol
             if (work.isEmpty()) continue
-            val maxW = work.maxOf { it.weight }
+            val maxW = work.maxOf { sx.ex.totalLoad(it) }
             val bestW = sDao.bestWeight(sx.ex.exerciseId, id) ?: continue
             val bestV = sDao.bestVolume(sx.ex.exerciseId, id) ?: 0.0
             if (maxW > bestW && maxW > 0) prs += PersonalRecord(sx.ex.exerciseId, sx.ex.name, "carga", maxW, bestW)
@@ -367,4 +367,4 @@ fun SessionEntity.prs(): List<PersonalRecord> =
     runCatching { AppJson.decodeFromString<List<PersonalRecord>>(prsJson) }.getOrDefault(emptyList())
 
 fun SessionFull.volume(): Double = exercises.filter { it.ex.unit == Units.REPS }
-    .sumOf { sx -> sx.sets.filter { it.done && !it.warmup && it.reps > 0 }.sumOf { it.weight * it.reps } }
+    .sumOf { sx -> sx.sets.filter { it.done && !it.warmup && it.reps > 0 }.sumOf { sx.ex.totalLoad(it) * it.reps } }

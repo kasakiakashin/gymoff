@@ -186,7 +186,7 @@ interface SessionDao {
     suspend fun history(exId: String, excludeSessionId: Long, limit: Int): List<ExerciseHistory>
 
     @Query(
-        """SELECT MAX(st.weight) FROM sets st
+        """SELECT MAX((CASE se.loadMode WHEN 'PER_SIDE_BAR' THEN st.weight * 2 + se.barWeight WHEN 'PER_SIDE' THEN st.weight * 2 WHEN 'PER_DUMBBELL' THEN st.weight * 2 ELSE st.weight END)) FROM sets st
            JOIN session_exercises se ON se.id = st.sessionExerciseId
            JOIN sessions s ON s.id = se.sessionId
            WHERE se.exerciseId = :exId AND s.status = 'DONE' AND s.id != :excludeSessionId
@@ -196,7 +196,7 @@ interface SessionDao {
 
     @Query(
         """SELECT MAX(v) FROM (
-             SELECT SUM(st.weight * st.reps) AS v FROM sets st
+             SELECT SUM((CASE se.loadMode WHEN 'PER_SIDE_BAR' THEN st.weight * 2 + se.barWeight WHEN 'PER_SIDE' THEN st.weight * 2 WHEN 'PER_DUMBBELL' THEN st.weight * 2 ELSE st.weight END) * st.reps) AS v FROM sets st
              JOIN session_exercises se ON se.id = st.sessionExerciseId
              JOIN sessions s ON s.id = se.sessionId
              WHERE se.exerciseId = :exId AND s.status = 'DONE' AND s.id != :excludeSessionId

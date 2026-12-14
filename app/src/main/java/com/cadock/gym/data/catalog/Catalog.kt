@@ -59,13 +59,17 @@ fun buildSearchText(name: String, nameEn: String, aliases: List<String>) =
     normalize((listOf(name, nameEn) + aliases).joinToString(" | "))
 
 /** Versão do catálogo embutido: aumente para re-popular após mudar traduções. */
-const val CATALOG_VERSION = 2
+const val CATALOG_VERSION = 3
 
 object CatalogLoader {
-    fun loadFromAssets(context: Context): List<ExerciseEntity> {
-        val text = context.assets.open("exercises.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+    fun parseJson(text: String): List<ExerciseEntity> {
         val raw = AppJson.decodeFromString<List<RawExercise>>(text)
         return raw.map { it.toEntity() }
+    }
+
+    fun loadFromAssets(context: Context): List<ExerciseEntity> {
+        val text = context.assets.open("exercises.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        return parseJson(text)
     }
 
     private fun RawExercise.toEntity(): ExerciseEntity {
@@ -80,9 +84,9 @@ object CatalogLoader {
             aliases = ExerciseEntity.join(aliases),
             searchText = buildSearchText(ptName, name, aliases),
             muscleGroup = group,
-            equipment = EQUIP_MAP[equipment] ?: "Outros",
+            equipment = tr?.equipment ?: EQUIP_MAP[equipment] ?: "Outros",
             category = category ?: "strength",
-            mechanic = mechanic ?: "",
+            mechanic = tr?.mechanic ?: mechanic ?: "",
             level = level,
             primaryMuscles = ExerciseEntity.join(primaryMuscles),
             secondaryMuscles = ExerciseEntity.join(secondaryMuscles),
