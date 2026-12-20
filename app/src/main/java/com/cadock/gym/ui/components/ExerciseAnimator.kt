@@ -3,6 +3,7 @@ package com.cadock.gym.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,7 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -32,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -40,9 +42,12 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.cadock.gym.AppContainer
 import com.cadock.gym.data.db.ExerciseEntity
-import com.cadock.gym.ui.theme.Card2
-import com.cadock.gym.ui.theme.Muted
+import com.cadock.gym.ui.theme.HairlineBorder
+import com.cadock.gym.ui.theme.TextTertiary
 import kotlinx.coroutines.delay
+
+private val NoImageBg = Color(0xFF1A1D24)
+private val NoImageBorder = Color(0xFF262A32)
 
 val LocalContainer = staticCompositionLocalOf<AppContainer> { error("AppContainer não fornecido") }
 
@@ -56,6 +61,8 @@ fun ExerciseAnimator(
     modifier: Modifier = Modifier,
     showControls: Boolean = true,
     cornerRadius: Int = 14,
+    /** Miniatura: corta e amplia levemente para sumir com as margens brancas das fotos do catálogo. */
+    crop: Boolean = !showControls,
 ) {
     val container = LocalContainer.current
     val settings by container.settings.state.collectAsState()
@@ -78,11 +85,18 @@ fun ExerciseAnimator(
         }
     }
 
-    Box(modifier.clip(RoundedCornerShape(cornerRadius.dp)).background(Color.White)) {
-        if (frames.isEmpty() || available.none { it }) {
-            Column(Modifier.fillMaxSize().background(Card2), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
-                Icon(Icons.Default.FitnessCenter, null, tint = Muted, modifier = Modifier.size(28.dp))
-                if (frames.isNotEmpty()) Text("sem imagem offline", color = Muted, fontSize = 10.sp)
+    val shape = RoundedCornerShape(cornerRadius.dp)
+    val hasImage = frames.isNotEmpty() && available.any { it }
+    Box(
+        modifier.clip(shape)
+            .background(if (hasImage) Color.White else NoImageBg)
+            .border(1.dp, if (hasImage) HairlineBorder else NoImageBorder, shape),
+    ) {
+        if (!hasImage) {
+            // Sem foto: container discreto com ícone vetorial (nada de quadradão cinza)
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
+                Icon(Icons.Outlined.FitnessCenter, null, tint = TextTertiary, modifier = Modifier.size(if (showControls) 32.dp else 20.dp))
+                if (showControls && frames.isNotEmpty()) Text("sem imagem offline", color = TextTertiary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
             }
         } else {
             frames.forEachIndexed { i, f ->
@@ -91,8 +105,10 @@ fun ExerciseAnimator(
                     AsyncImage(
                         model = ImageRequest.Builder(ctx).data(f).memoryCacheKey(f.path + ":" + f.lastModified()).build(),
                         contentDescription = if (i == 0) exercise.name else null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().alpha(alpha),
+                        contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                            .then(if (crop) Modifier.graphicsLayer { scaleX = 1.18f; scaleY = 1.18f } else Modifier)
+                            .alpha(alpha),
                     )
                 }
             }

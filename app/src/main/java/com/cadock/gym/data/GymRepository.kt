@@ -170,6 +170,12 @@ class GymRepository(
     suspend fun history(exerciseId: String, excludeSessionId: Long = -1, limit: Int = 1): List<ExerciseHistory> =
         sDao.history(exerciseId, excludeSessionId, limit)
 
+    /** Recorde de carga (total real, kg) em treinos finalizados. */
+    suspend fun bestWeight(exerciseId: String, excludeSessionId: Long = -1): Double? = sDao.bestWeight(exerciseId, excludeSessionId)
+
+    /** Maior volume (kg) num único treino. */
+    suspend fun bestVolume(exerciseId: String, excludeSessionId: Long = -1): Double? = sDao.bestVolume(exerciseId, excludeSessionId)
+
     // ───────────── Fichas ─────────────
 
     fun observeRoutine(id: Long) = rDao.observe(id)
@@ -259,6 +265,9 @@ class GymRepository(
                 name = e.name, position = position, loadMode = item.loadMode, barWeight = item.barWeight,
                 repMin = item.repMin, repMax = item.repMax, unit = item.unit, restSec = item.restSec,
                 note = item.note, plannedSets = item.sets,
+                // A faixa da ficha só vale para o exercício da ficha (outra máquina = outra carga)
+                minWeight = if (exerciseId == item.exerciseId) item.loadMin else 0.0,
+                maxWeight = if (exerciseId == item.exerciseId) item.loadMax else 0.0,
             )
         )
         sDao.insertSets(buildSets(exId, item, exerciseId, substituted = exerciseId != item.exerciseId))
@@ -266,12 +275,12 @@ class GymRepository(
 
     /** Séries pré-preenchidas com o último treino do exercício (ou carga inicial da ficha). */
     private suspend fun buildSets(exId: Long, item: RoutineItemEntity, exerciseId: String, substituted: Boolean): List<SetEntity> {
-        val last = sDao.history(exerciseId, -1, 1).firstOrNull()?.validSets.orEmpty()
+        val last = sDao.history(exerciseId, -1, 1).firstOrNull()?.workSets.orEmpty()
         return (0 until maxOf(1, item.sets)).map { i ->
             val ls = last.getOrNull(i) ?: last.lastOrNull()
             SetEntity(
                 sessionExerciseId = exId, position = i,
-                weight = ls?.weight ?: if (substituted) 0.0 else item.startWeight,
+                weight = ls?.weight ?: if (substituted) 0.0 else item.loadMin,
                 reps = ls?.reps ?: item.repMin,
             )
         }
@@ -292,10 +301,31 @@ class GymRepository(
             )
         } else {
             val last = sets.lastOrNull()
+            // Nova série copia a última série de trabalho (não o drop, que é mais leve)
+            val ref = sets.lastOrNull { !it.warmup && !it.dropSet } ?: last
             sDao.insertSet(
-                SetEntity(sessionExerciseId = exId, position = (last?.position ?: -1) + 1, weight = last?.weight ?: 0.0, reps = last?.reps ?: 10)
+                SetEntity(sessionExerciseId = exId, position = (last?.position ?: -1) + 1, weight = ref?.weight ?: 0.0, reps = ref?.reps ?: 10)
             )
         }
+    }
+
+    /**
+     * Drop-set: sub-série logo após a última série, com carga total 20% menor
+     * (arredondada a 0,5 kg no valor digitado) e as mesmas repetições.
+     */
+    suspend fun addDropSet(exId: Long) = db.withTransaction {
+        val ex = sDao.getExercise(exId) ?: return@withTransaction
+        val sets = sDao.getSets(exId)
+        // Pendura o drop na última série concluída (ou na última da lista, se nenhuma foi feita ainda)
+        val anchor = sets.lastOrNull { it.done && !it.warmup } ?: sets.lastOrNull { !it.warmup } ?: return@withTransaction
+        // Abre espaço logo depois da âncora
+        sDao.updateSets(sets.filter { it.position > anchor.position }.map { it.copy(position = it.position + 1) })
+        val mode = LoadMode.of(ex.loadMode)
+        val target = mode.fromTotal(mode.total(anchor.weight, ex.barWeight) * 0.8, ex.barWeight)
+        val rounded = ((target * 2).roundToInt() / 2.0).coerceAtLeast(0.0)
+        sDao.insertSet(
+            SetEntity(sessionExerciseId = exId, position = anchor.position + 1, weight = rounded, reps = anchor.reps, dropSet = true)
+        )
     }
 
     suspend fun removeLastSet(exId: Long) {
@@ -305,7 +335,7 @@ class GymRepository(
 
     suspend fun bumpWeights(exId: Long, step: Double) {
         val sets = sDao.getSets(exId)
-        sDao.updateSets(sets.filter { !it.done && !it.warmup }.map { it.copy(weight = round2(it.weight + step)) })
+        sDao.updateSets(sets.filter { !it.done && !it.warmup && !it.dropSet }.map { it.copy(weight = round2(it.weight + step)) })
     }
 
     /** "Máquina ocupada": troca só nesta sessão; a ficha original não muda. */
@@ -317,7 +347,14 @@ class GymRepository(
             barWeight = ex.barWeight, note = ex.note,
         )
         sDao.deleteSetsOf(ex.id)
-        sDao.updateExercise(ex.copy(exerciseId = newExerciseId, name = exercise(newExerciseId).name))
+        val backToOriginal = newExerciseId == ex.originalExerciseId
+        sDao.updateExercise(
+            ex.copy(
+                exerciseId = newExerciseId, name = exercise(newExerciseId).name,
+                minWeight = if (backToOriginal) item.loadMin else 0.0,
+                maxWeight = if (backToOriginal) item.loadMax else 0.0,
+            )
+        )
         sDao.insertSets(buildSets(ex.id, item, newExerciseId, substituted = newExerciseId != ex.originalExerciseId))
     }
 
@@ -333,11 +370,13 @@ class GymRepository(
         var completed = 0
         for (sx in full.sortedExercises) {
             val valid = sx.sets.filter { it.done && !it.warmup }
-            setsDone += valid.size
+            // Drop-set é bônus: conta no volume, mas não "paga" série planejada pulada
+            val workDone = valid.filter { !it.dropSet }
+            setsDone += workDone.size
             // Exercício trocado na "Máquina ocupada" conta normalmente: o plano é da posição na ficha
-            val plan = if (sx.ex.plannedSets > 0) sx.ex.plannedSets else sx.sets.count { !it.warmup }.coerceAtLeast(1)
+            val plan = if (sx.ex.plannedSets > 0) sx.ex.plannedSets else sx.sets.count { !it.warmup && !it.dropSet }.coerceAtLeast(1)
             planned += plan
-            completed += minOf(valid.size, plan)
+            completed += minOf(workDone.size, plan)
             if (sx.ex.unit != Units.REPS) continue
             val work = valid.filter { it.reps > 0 }
             val vol = work.sumOf { sx.ex.totalLoad(it) * it.reps }

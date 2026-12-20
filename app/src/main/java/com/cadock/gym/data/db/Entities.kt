@@ -80,9 +80,16 @@ data class RoutineItemEntity(
     val restSec: Int = 90,
     val loadMode: String = LoadMode.TOTAL.name,
     val barWeight: Double = 20.0,
+    /** Carga mínima (piso), na unidade do modo de carga. Nome antigo mantido para não quebrar backups. */
     val startWeight: Double = 0.0,
     val note: String = "",
-)
+    /** Carga máxima (teto). 0 = não informada. */
+    val maxWeight: Double = 0.0,
+) {
+    /** Se só um dos dois foi preenchido, piso e teto são iguais. */
+    val loadMin: Double get() = if (startWeight > 0) startWeight else maxWeight
+    val loadMax: Double get() = if (maxWeight > 0) maxOf(maxWeight, loadMin) else startWeight
+}
 
 @Serializable
 @Entity(tableName = "sessions", indices = [Index("status"), Index("startedAt"), Index("finishedAt")])
@@ -126,6 +133,9 @@ data class SessionExerciseEntity(
     val restSec: Int,
     val note: String,
     val plannedSets: Int,
+    /** Faixa alvo da ficha (unidade do modo de carga). 0/0 = sem faixa (ex.: exercício trocado). */
+    val minWeight: Double = 0.0,
+    val maxWeight: Double = 0.0,
 ) {
     val substituted get() = exerciseId != originalExerciseId
 
@@ -148,6 +158,8 @@ data class SetEntity(
     val warmup: Boolean = false,
     val done: Boolean = false,
     val doneAt: Long? = null,
+    /** Sub-série de drop-set: carga reduzida, feita sem descanso logo após a série anterior. */
+    val dropSet: Boolean = false,
 )
 
 // ───── Relações ─────
@@ -182,7 +194,11 @@ data class ExerciseHistory(
 ) {
     val sortedSets get() = sets.sortedBy { it.position }
     val doneSets get() = sortedSets.filter { it.done }
+    /** Séries válidas para volume/recorde (inclui drops). */
     val validSets get() = sortedSets.filter { it.done && !it.warmup }
+    /** Séries de trabalho "de verdade" (sem aquecimento e sem drop): base do pré-preenchimento e da meta. */
+    val workSets get() = sortedSets.filter { it.done && !it.warmup && !it.dropSet }
+    val dropSets get() = sortedSets.filter { it.done && it.dropSet }
 }
 
 object Units {
@@ -203,6 +219,13 @@ enum class LoadMode(val label: String, val short: String) {
         PER_SIDE_BAR -> weight * 2 + bar
         PER_SIDE, PER_DUMBBELL -> weight * 2
         else -> weight
+    }
+
+    /** Inverso de [total]: carga total → valor digitado (por lado / por halter / total). */
+    fun fromTotal(total: Double, bar: Double) = when (this) {
+        PER_SIDE_BAR -> ((total - bar) / 2).coerceAtLeast(0.0)
+        PER_SIDE, PER_DUMBBELL -> total / 2
+        else -> total
     }
 
     companion object {

@@ -80,6 +80,7 @@ import com.cadock.gym.ui.components.SectionLabel
 import com.cadock.gym.ui.components.SelectChip
 import com.cadock.gym.ui.components.Stepper
 import com.cadock.gym.ui.components.fmtKg
+import com.cadock.gym.ui.components.fmtLoadRange
 import com.cadock.gym.ui.components.fmtRange
 import com.cadock.gym.ui.components.gymTextFieldColors
 import com.cadock.gym.ui.gymViewModel
@@ -175,7 +176,7 @@ fun RoutineEditorScreen(routineId: Long, onBack: () -> Unit, onOpen: (Long) -> U
                         val mode = LoadMode.of(it.loadMode)
                         Text(
                             "${it.sets}× ${fmtRange(it.repMin, it.repMax)} ${Units.label(it.unit)} · ${it.restSec}s descanso" +
-                                if (mode != LoadMode.BODYWEIGHT && it.unit == Units.REPS && it.startWeight > 0) " · ${fmtKg(it.startWeight)}kg ${mode.short}" else "",
+                                if (mode != LoadMode.BODYWEIGHT && it.unit == Units.REPS && it.loadMax > 0) " · ${fmtLoadRange(it.loadMin, it.loadMax)}kg ${mode.short}" else "",
                             color = Muted, fontSize = 12.sp, maxLines = 1,
                         )
                         if (it.note.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -313,15 +314,34 @@ private fun ItemEditor(
             }
         }
         if (mode != LoadMode.BODYWEIGHT) {
+            // Faixa de carga: piso e teto. Se só um for preenchido, o outro vale igual.
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f)) {
-                    SectionLabel("Carga inicial (kg ${mode.short})")
-                    Stepper(fmtKg(item.startWeight), { onChange(item.copy(startWeight = maxOf(0.0, item.startWeight - 0.5))) }, { onChange(item.copy(startWeight = item.startWeight + 0.5)) })
+                    SectionLabel("Carga mínima (kg ${mode.short})")
+                    Stepper(
+                        fmtKg(item.startWeight),
+                        { onChange(item.copy(startWeight = maxOf(0.0, item.startWeight - 0.5))) },
+                        {
+                            val v = item.startWeight + 0.5
+                            onChange(item.copy(startWeight = v, maxWeight = if (item.maxWeight > 0) maxOf(v, item.maxWeight) else 0.0))
+                        },
+                    )
                 }
-                if (mode == LoadMode.PER_SIDE_BAR) Column(Modifier.weight(1f)) {
-                    SectionLabel("Peso da barra (kg)")
-                    Stepper(fmtKg(item.barWeight), { onChange(item.copy(barWeight = maxOf(0.0, item.barWeight - 1))) }, { onChange(item.copy(barWeight = item.barWeight + 1)) })
+                Column(Modifier.weight(1f)) {
+                    SectionLabel("Carga máxima (kg ${mode.short})")
+                    Stepper(
+                        fmtKg(item.maxWeight),
+                        {
+                            val v = maxOf(0.0, item.maxWeight - 0.5)
+                            onChange(item.copy(maxWeight = v, startWeight = if (v > 0) minOf(item.startWeight, v) else item.startWeight))
+                        },
+                        { onChange(item.copy(maxWeight = maxOf(item.maxWeight, item.startWeight) + 0.5)) },
+                    )
                 }
+            }
+            if (mode == LoadMode.PER_SIDE_BAR) Column {
+                SectionLabel("Peso da barra (kg)")
+                Stepper(fmtKg(item.barWeight), { onChange(item.copy(barWeight = maxOf(0.0, item.barWeight - 1))) }, { onChange(item.copy(barWeight = item.barWeight + 1)) })
             }
         }
         OutlinedTextField(

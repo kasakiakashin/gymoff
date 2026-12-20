@@ -109,7 +109,7 @@ fun ExerciseBrowser(
                     items(MUSCLE_GROUPS) { g -> SelectChip(g, group == g) { group = if (group == g) null else g } }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(EQUIPMENTS) { e -> SelectChip(e, equip == e, selectedColor = Amber) { equip = if (equip == e) null else e } }
+                    items(EQUIPMENTS) { e -> SelectChip(e, equip == e) { equip = if (equip == e) null else e } }
                 }
                 Text("${results.size} exercício${if (results.size == 1) "" else "s"}", color = Muted, fontSize = 12.sp)
                 if (results.isEmpty() && emptyText != null) Text(emptyText, color = Muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 12.dp))
@@ -121,16 +121,17 @@ fun ExerciseBrowser(
 
 @Composable
 fun ExerciseCardItem(e: ExerciseEntity, tag: CardTag? = null, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(Modifier.clip(shape).background(Card).border(1.dp, Line, shape).clickable(onClick = onClick)) {
+    // Imagem full-bleed recortada (sem barras brancas) e texto alinhado à esquerda, sem borda
+    val shape = RoundedCornerShape(14.dp)
+    Column(Modifier.clip(shape).background(Card).clickable(onClick = onClick)) {
         ExerciseAnimator(e, Modifier.fillMaxWidth().aspectRatio(4f / 3f), showControls = false, cornerRadius = 0)
-        Column(Modifier.padding(10.dp)) {
-            if (tag != null) Text(tag.text, color = tag.color, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(e.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
-            Text("${e.muscleGroup} · ${e.equipment}", color = Muted, fontSize = 11.sp, maxLines = 1)
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+            if (tag != null) Text(tag.text, color = tag.color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(e.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
+            Text("${e.muscleGroup} · ${e.equipment}", color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val aliases = e.aliasList
             if (aliases.isNotEmpty()) {
-                Text("Também: " + aliases.take(3).joinToString(", "), color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Também: " + aliases.take(3).joinToString(", "), color = com.cadock.gym.ui.theme.TextTertiary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

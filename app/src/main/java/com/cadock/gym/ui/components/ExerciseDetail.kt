@@ -21,6 +21,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lightbulb
@@ -93,11 +95,17 @@ fun ExerciseDetail(
     }
 
     val tips = e.tipList.ifEmpty { e.instructionList.drop(1).take(2) }
+    var showHistory by remember { mutableStateOf(false) }
+    if (showHistory) ExerciseHistorySheet(e.id) { showHistory = false }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 28.dp)) {
         ExerciseAnimator(e, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
         Spacer(Modifier.height(12.dp))
-        Text(e.name, fontSize = 21.sp, fontWeight = FontWeight.Bold, lineHeight = 25.sp)
+        // Toque no nome abre o histórico rápido (recorde, maior volume, últimas 8 sessões)
+        Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { showHistory = true }, verticalAlignment = Alignment.CenterVertically) {
+            Text(e.name, fontSize = 21.sp, fontWeight = FontWeight.Bold, lineHeight = 25.sp, modifier = Modifier.weight(1f, fill = false))
+            Icon(Icons.Default.History, "Ver histórico", tint = Muted, modifier = Modifier.padding(start = 6.dp).size(20.dp))
+        }
         Text(
             listOfNotNull(e.muscleGroup, e.equipment, e.nameEn.takeIf { it.isNotBlank() && it != e.name }).joinToString(" · "),
             color = Muted, fontSize = 13.sp,
@@ -186,7 +194,7 @@ fun ExerciseDetail(
         val removable = if (e.isCustom) e.aliasList else com.cadock.gym.data.db.ExerciseEntity.split(e.userAliases)
         if (removable.isNotEmpty()) {
             FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                removable.forEach { a -> Pill("$a  ✕") { scope.launch { repo.setUserAliases(e.id, removable - a) } } }
+                removable.forEach { a -> Pill(a, removable = true) { scope.launch { repo.setUserAliases(e.id, removable - a) } } }
             }
         }
         Text("Apelidos encontram o mesmo exercício e compartilham o histórico de cargas.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
@@ -223,15 +231,19 @@ fun ExerciseDetail(
 }
 
 @Composable
-fun Pill(text: String, onClick: (() -> Unit)? = null) {
-    Text(
-        text,
-        fontSize = 12.sp,
-        color = Soft,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(Card2)
+fun Pill(text: String, removable: Boolean = false, onClick: (() -> Unit)? = null) {
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).background(Card2)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 5.dp),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, fontSize = 12.sp, color = Soft)
+        if (removable) Icon(
+            Icons.Rounded.Close, "Remover", tint = com.cadock.gym.ui.theme.TextTertiary,
+            modifier = Modifier.padding(start = 6.dp).size(14.dp),
+        )
+    }
 }
 
 @Suppress("unused")

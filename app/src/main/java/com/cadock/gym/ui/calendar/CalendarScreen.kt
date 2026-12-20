@@ -1,5 +1,12 @@
 package com.cadock.gym.ui.calendar
 
+import com.cadock.gym.ui.theme.*
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.HorizontalDivider
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -82,15 +89,6 @@ import com.cadock.gym.ui.components.ToggleRow
 import com.cadock.gym.ui.components.fmtDuration
 import com.cadock.gym.ui.components.fmtKg
 import com.cadock.gym.ui.gymViewModel
-import com.cadock.gym.ui.theme.Amber
-import com.cadock.gym.ui.theme.Card
-import com.cadock.gym.ui.theme.Card2
-import com.cadock.gym.ui.theme.Danger
-import com.cadock.gym.ui.theme.Emerald
-import com.cadock.gym.ui.theme.Ink
-import com.cadock.gym.ui.theme.Muted
-import com.cadock.gym.ui.theme.Sky
-import com.cadock.gym.ui.theme.Soft
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -123,13 +121,13 @@ fun CalendarScreen(onOpenSettings: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Calendário", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-                IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, "Backup e ajustes", tint = Soft) }
+                com.cadock.gym.ui.components.ScreenTitle("Calendário", Modifier.weight(1f))
+                IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, "Backup e ajustes", tint = TextSecondary) }
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Kpi("$streak", if (streak == 1) "semana seguida" else "semanas seguidas", Modifier.weight(1f), fire = true)
+                Kpi("$streak", if (streak == 1) "semana seguida" else "semanas seguidas", Modifier.weight(1f))
                 Kpi("${monthSessions.size}", if (monthSessions.size == 1) "treino no mês" else "treinos no mês", Modifier.weight(1f))
                 Kpi("${Stats.thisWeek(done)}", "nesta semana", Modifier.weight(1f))
             }
@@ -145,7 +143,7 @@ fun CalendarScreen(onOpenSettings: () -> Unit) {
                     IconButton(onClick = { month = Calendar.getInstance().apply { timeInMillis = month; add(Calendar.MONTH, 1) }.timeInMillis }) { Icon(Icons.Default.ChevronRight, "Próximo mês") }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    listOf("S", "T", "Q", "Q", "S", "S", "D").forEach { Text(it, Modifier.weight(1f), color = Muted, textAlign = TextAlign.Center, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                    listOf("S", "T", "Q", "Q", "S", "S", "D").forEach { Text(it, Modifier.weight(1f), color = TextTertiary, textAlign = TextAlign.Center, fontSize = 11.sp, fontWeight = FontWeight.Medium) }
                 }
                 val offset = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
                 val days = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
@@ -156,23 +154,26 @@ fun CalendarScreen(onOpenSettings: () -> Unit) {
                         week.forEach { d ->
                             val key = y * 10000 + (m + 1) * 100 + d
                             val list = if (d > 0) byDay[key].orEmpty() else emptyList()
-                            Column(
-                                Modifier.weight(1f).aspectRatio(1f).padding(vertical = 2.dp).clip(RoundedCornerShape(10.dp))
-                                    .background(if (list.isNotEmpty()) Card2 else Color.Transparent)
-                                    .then(if (key == today) Modifier.border(2.dp, Emerald.copy(alpha = 0.7f), RoundedCornerShape(10.dp)) else Modifier)
+                            // Marcador circular preciso: treino = disco verde; hoje = anel fino
+                            Box(
+                                Modifier.weight(1f).aspectRatio(1f).padding(3.dp).clip(CircleShape)
+                                    .background(if (list.isNotEmpty()) Accent else Color.Transparent)
+                                    .then(if (key == today && list.isEmpty()) Modifier.border(1.5.dp, TextPrimary, CircleShape) else Modifier)
                                     .clickable(enabled = list.isNotEmpty()) { openDay = key },
-                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                                contentAlignment = Alignment.Center,
                             ) {
                                 if (d > 0) {
-                                    Text("$d", fontSize = 14.sp, fontWeight = if (list.isNotEmpty()) FontWeight.Bold else FontWeight.Normal, color = if (list.isNotEmpty()) Color.White else Muted)
-                                    if (list.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        list.take(2).forEach { s ->
-                                            Text(
-                                                s.session.letter, color = Ink, fontSize = 9.sp, fontWeight = FontWeight.Black,
-                                                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(s.session.color)).padding(horizontal = 3.dp),
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        "$d", fontSize = 14.sp,
+                                        fontWeight = if (list.isNotEmpty() || key == today) FontWeight.Bold else FontWeight.Normal,
+                                        color = when {
+                                            list.isNotEmpty() -> OnAccent
+                                            key == today -> TextPrimary
+                                            else -> TextSecondary
+                                        },
+                                    )
+                                    // Mais de um treino no dia: pontinho discreto
+                                    if (list.size > 1) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(4.dp).clip(CircleShape).background(OnAccent))
                                 }
                             }
                         }
@@ -201,13 +202,10 @@ fun CalendarScreen(onOpenSettings: () -> Unit) {
 }
 
 @Composable
-private fun Kpi(value: String, label: String, modifier: Modifier, fire: Boolean = false) {
+private fun Kpi(value: String, label: String, modifier: Modifier) {
     GymCard(modifier, padding = PaddingValues(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (fire) Icon(Icons.Default.LocalFireDepartment, null, tint = Emerald, modifier = Modifier.size(20.dp))
-            Text(value, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-        }
-        Text(label, color = Muted, fontSize = 11.sp, lineHeight = 13.sp)
+        Text(value, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = TextSecondary, fontSize = 12.sp, lineHeight = 15.sp)
     }
 }
 
@@ -215,13 +213,19 @@ private fun Kpi(value: String, label: String, modifier: Modifier, fire: Boolean 
 @Composable
 private fun MonthSummary(sessions: List<SessionFull>) {
     GymCard(Modifier.fillMaxWidth()) {
-        Text("Resumo do mês", fontWeight = FontWeight.Bold)
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Resumo do mês", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = TextSecondary)
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Mini("${sessions.size}", if (sessions.size == 1) "treino" else "treinos", Modifier.weight(1f))
+            MetricDivider()
             Mini("${sessions.map { dayKey(it.session.startedAt) }.toSet().size}", if (sessions.map { dayKey(it.session.startedAt) }.toSet().size == 1) "dia ativo" else "dias ativos", Modifier.weight(1f))
-            Mini("${sessions.sumOf { it.session.durationSec } / 60} min", "tempo total", Modifier.weight(1f))
+            MetricDivider()
+            Mini("${sessions.sumOf { it.session.durationSec } / 60}", "min no total", Modifier.weight(1f))
         }
-        Text("Volume levantado: ${fmtKg(sessions.sumOf { it.volume() })} kg", color = Soft, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+        HorizontalDivider(Modifier.padding(top = 12.dp), color = HairlineBorder)
+        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
+            Text("Volume levantado", color = TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text("${fmtKg(sessions.sumOf { it.volume() })} kg", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        }
         val per = sessions.groupBy { it.session.letter }
         if (per.isNotEmpty()) FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             per.toSortedMap().forEach { (l, list) ->
@@ -236,11 +240,14 @@ private fun MonthSummary(sessions: List<SessionFull>) {
 
 @Composable
 private fun Mini(value: String, label: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(Card2).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontWeight = FontWeight.ExtraBold)
-        Text(label, color = Muted, fontSize = 11.sp)
+    Column(modifier.padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = TextSecondary, fontSize = 12.sp)
     }
 }
+
+@Composable
+private fun MetricDivider() = Box(Modifier.width(1.dp).height(36.dp).background(HairlineBorder))
 
 @Composable
 private fun SessionSummary(s: SessionFull, onDelete: () -> Unit) {
@@ -260,11 +267,11 @@ private fun SessionSummary(s: SessionFull, onDelete: () -> Unit) {
             }
         }
         if (prs.isNotEmpty()) Row(
-            Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Emerald.copy(alpha = 0.12f)).padding(10.dp),
+            Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card2).padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Default.EmojiEvents, null, tint = Emerald, modifier = Modifier.size(18.dp))
-            Text("  ${prs.size} recorde(s): ${prs.joinToString { it.name }}", color = Emerald, fontSize = 13.sp)
+            Icon(Icons.Rounded.EmojiEvents, null, tint = Warning, modifier = Modifier.size(18.dp))
+            Text("  ${prs.size} recorde(s): ${prs.joinToString { it.name }}", color = TextPrimary, fontSize = 13.sp)
         }
         s.sortedExercises.forEach { sx ->
             val doneSets = sx.sortedSets.filter { it.done }
@@ -305,12 +312,12 @@ private fun BackupSection() {
 
     val exportJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        scope.launch { msg = runCatching { c.backup.exportJson(uri); "Backup salvo ✔" }.getOrElse { "Erro: ${it.message}" } }
+        scope.launch { msg = runCatching { c.backup.exportJson(uri); "Backup salvo" }.getOrElse { "Erro: ${it.message}" } }
     }
     val importJson = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> pendingImport = uri }
     val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        scope.launch { msg = runCatching { "Planilha salva ✔ (${c.backup.exportCsv(uri)} linhas)" }.getOrElse { "Erro: ${it.message}" } }
+        scope.launch { msg = runCatching { "Planilha salva (${c.backup.exportCsv(uri)} linhas)" }.getOrElse { "Erro: ${it.message}" } }
     }
 
     Text("Backup e dados", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 8.dp))
@@ -331,7 +338,7 @@ private fun BackupSection() {
     pendingImport?.let { uri ->
         ConfirmDialog("Importar backup", "Isso SUBSTITUI todas as fichas e o histórico deste aparelho pelos dados do arquivo. Continuar?", "Importar", { pendingImport = null }, danger = true) {
             scope.launch {
-                msg = runCatching { c.backup.importJson(uri).let { "Importado ✔ ${it.routines} ficha(s), ${it.sessions} treino(s)" } }.getOrElse { "Erro: ${it.message}" }
+                msg = runCatching { c.backup.importJson(uri).let { "Importado ${it.routines} ficha(s), ${it.sessions} treino(s)" } }.getOrElse { "Erro: ${it.message}" }
             }
         }
     }
@@ -353,7 +360,7 @@ private fun OfflineSection() {
         )
         Spacer(Modifier.height(10.dp))
         BigButton(
-            if (p.running) "Baixando…" else if (p.total > 0 && p.done >= p.total) "Tudo baixado ✔" else "Baixar todas as imagens agora",
+            if (p.running) "Baixando…" else if (p.total > 0 && p.done >= p.total) "Tudo baixado" else "Baixar todas as imagens agora",
             Modifier.fillMaxWidth(), icon = Icons.Default.CloudDownload, enabled = !p.running && p.done < p.total,
         ) { c.maybeAutoDownload(force = true) }
         ToggleRow("Baixar automaticamente quando houver internet", settings.autoDownload) { v -> c.settings.update { it.copy(autoDownload = v) }; if (v) c.maybeAutoDownload() }

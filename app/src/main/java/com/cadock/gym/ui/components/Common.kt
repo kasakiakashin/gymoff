@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,11 +43,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cadock.gym.ui.theme.Accent
+import com.cadock.gym.ui.theme.AccentContainer
+import com.cadock.gym.ui.theme.BadgeBg
+import com.cadock.gym.ui.theme.BadgeBorder
 import com.cadock.gym.ui.theme.Card
 import com.cadock.gym.ui.theme.Card2
 import com.cadock.gym.ui.theme.Emerald
@@ -51,8 +61,13 @@ import com.cadock.gym.ui.theme.Ink
 import com.cadock.gym.ui.theme.Line
 import com.cadock.gym.ui.theme.Muted
 import com.cadock.gym.ui.theme.Soft
+import com.cadock.gym.ui.theme.TextPrimary
+import com.cadock.gym.ui.theme.TextSecondary
 import java.util.Locale
 import kotlin.math.roundToInt
+
+/** "40" se piso = teto, senão "40–50". */
+fun fmtLoadRange(min: Double, max: Double): String = if (min == max) fmtKg(min) else "${fmtKg(min)}–${fmtKg(max)}"
 
 fun fmtKg(v: Double): String {
     val r = (v * 100).roundToInt() / 100.0
@@ -71,17 +86,18 @@ fun fmtRange(min: Int, max: Int) = if (min == max) "$min" else "$min-$max"
 @Composable
 fun GymCard(
     modifier: Modifier = Modifier,
-    borderColor: Color = Line,
+    borderColor: Color = Color.Transparent,
     onClick: (() -> Unit)? = null,
     padding: PaddingValues = PaddingValues(14.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(24.dp)
+    // Separação por tom de superfície; borda só quando o chamador pede (ex.: destaque)
+    val shape = RoundedCornerShape(18.dp)
     Column(
         modifier
             .clip(shape)
             .background(Card)
-            .border(1.dp, borderColor, shape)
+            .then(if (borderColor != Color.Transparent) Modifier.border(1.dp, borderColor, shape) else Modifier)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(padding),
         content = content,
@@ -111,7 +127,7 @@ fun BigButton(
             Icon(icon, null, Modifier.size(20.dp))
             Box(Modifier.width(8.dp))
         }
-        Text(text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(text, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
     }
 }
 
@@ -120,7 +136,7 @@ fun SecondaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVect
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier
-            .height(48.dp)
+            .height(44.dp)
             .clip(shape)
             .background(Card2)
             .border(1.dp, Line, shape)
@@ -139,16 +155,20 @@ fun SecondaryButton(text: String, modifier: Modifier = Modifier, icon: ImageVect
 
 @Composable
 fun SelectChip(text: String, selected: Boolean, selectedColor: Color = Color.White, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(10.dp)
+    // Selecionado: superfície clara sóbria (ou tom suave da cor pedida); sem preenchimento berrante
+    val tint = if (selectedColor == Color.White) TextPrimary else selectedColor
     Box(
         Modifier
+            .height(34.dp)
             .clip(shape)
-            .background(if (selected) selectedColor else Card)
-            .border(1.dp, if (selected) selectedColor else Line, shape)
+            .background(if (selected) tint.copy(alpha = 0.12f) else Card2)
+            .border(1.dp, if (selected) tint.copy(alpha = 0.55f) else Color.Transparent, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = if (selected) Ink else Soft, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(text, color = if (selected) tint else Soft, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -160,30 +180,30 @@ fun Stepper(
     onPlus: () -> Unit,
     modifier: Modifier = Modifier,
     onValueClick: (() -> Unit)? = null,
-    height: Int = 50,
+    height: Int = 40,
+    valueColor: Color = TextPrimary,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(10.dp)
+    val haptic = LocalHapticFeedback.current
     Row(modifier.height(height.dp).clip(shape).background(Card2), verticalAlignment = Alignment.CenterVertically) {
-        StepBtn("−", onMinus)
+        StepBtn(Icons.Rounded.Remove, "Diminuir") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onMinus() }
         Box(
-            Modifier.weight(1f).then(if (onValueClick != null) Modifier.clickable(onClick = onValueClick) else Modifier),
+            Modifier.weight(1f).fillMaxHeight().then(if (onValueClick != null) Modifier.clickable(onClick = onValueClick) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            Text(value, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
+            Text(value, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1, color = valueColor)
         }
-        StepBtn("+", onPlus)
+        StepBtn(Icons.Rounded.Add, "Aumentar") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onPlus() }
     }
 }
 
 @Composable
-private fun RowScope.StepBtn(label: String, onClick: () -> Unit) {
+private fun RowScope.StepBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
     Box(
-        Modifier.width(38.dp).fillMaxHeightCompat().clickable(onClick = onClick),
+        Modifier.width(36.dp).fillMaxHeight().clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Soft) }
+    ) { Icon(icon, desc, tint = TextSecondary, modifier = Modifier.size(18.dp)) }
 }
-
-private fun Modifier.fillMaxHeightCompat() = this.then(Modifier.height(50.dp))
 
 @Composable
 fun NumberInputDialog(title: String, initial: String, decimal: Boolean, onDismiss: () -> Unit, onConfirm: (Double) -> Unit) {
@@ -257,22 +277,46 @@ fun ToggleRow(label: String, checked: Boolean, icon: ImageVector? = null, onChan
 }
 
 @Composable
-fun LetterBadge(letter: String, color: Long, size: Int = 52, fontSize: Int = 24) {
+@Suppress("UNUSED_PARAMETER") // a cor da ficha segue salva (backup), mas o selo é monocromático
+fun LetterBadge(letter: String, color: Long, size: Int = 44, fontSize: Int = 18, highlight: Boolean = false) {
+    val shape = RoundedCornerShape((size / 3.6).dp)
     Box(
-        Modifier.size(size.dp).clip(RoundedCornerShape((size / 3.5).dp)).background(Color(color)),
+        Modifier.size(size.dp).clip(shape)
+            .background(if (highlight) AccentContainer else BadgeBg)
+            .border(1.dp, if (highlight) Accent else BadgeBorder, shape),
         contentAlignment = Alignment.Center,
-    ) { Text(letter, color = Ink, fontWeight = FontWeight.Black, fontSize = fontSize.sp) }
+    ) { Text(letter, color = if (highlight) Accent else TextPrimary, fontWeight = FontWeight.Bold, fontSize = fontSize.sp) }
 }
 
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier.padding(bottom = 6.dp), color = Soft, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    Text(text, modifier.padding(bottom = 6.dp), color = TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
 fun BorderedBox(color: Color, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    Box(modifier.clip(shape).background(color.copy(alpha = 0.12f)).border(BorderStroke(1.dp, color.copy(alpha = 0.5f)), shape)) {
+    // Tom suave da cor, sem borda grossa
+    val shape = RoundedCornerShape(14.dp)
+    Box(modifier.clip(shape).background(color.copy(alpha = 0.08f))) {
         content()
     }
+}
+
+/** Botão compacto tonal (superfície elevada + hairline + ícone verde): ações secundárias de cabeçalho. */
+@Composable
+fun TonalButton(text: String, icon: ImageVector, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.height(40.dp).clip(shape).background(Card2).border(1.dp, Line, shape).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Accent, modifier = Modifier.size(18.dp))
+        Text(" $text", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Título grande de tela. */
+@Composable
+fun ScreenTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)
 }

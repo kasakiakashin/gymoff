@@ -35,8 +35,8 @@ fun ExercisesScreen() {
         onSelect = { viewId = it.id },
         header = {
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Exercícios", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-                BigButton("Novo", icon = Icons.Default.Add, height = 44) { form = "" }
+                com.cadock.gym.ui.components.ScreenTitle("Exercícios", Modifier.weight(1f))
+                com.cadock.gym.ui.components.TonalButton("Novo", Icons.Default.Add) { form = "" }
             }
         },
     )

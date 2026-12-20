@@ -59,7 +59,7 @@ fun buildSearchText(name: String, nameEn: String, aliases: List<String>) =
     normalize((listOf(name, nameEn) + aliases).joinToString(" | "))
 
 /** Versão do catálogo embutido: aumente para re-popular após mudar traduções. */
-const val CATALOG_VERSION = 3
+const val CATALOG_VERSION = 4
 
 object CatalogLoader {
     fun parseJson(text: String): List<ExerciseEntity> {

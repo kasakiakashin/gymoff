@@ -154,12 +154,21 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
                 val withW = isReps && mode != LoadMode.BODYWEIGHT
                 for (st in sx.sortedSets) {
                     if (!st.done) continue
-                    if (!st.warmup) n++
+                    if (!st.warmup && !st.dropSet) n++
                     val row = listOf(
                         dFmt.format(start), tFmt.format(start), (s.session.durationSec / 60).toString(),
                         s.session.letter, s.session.title, (ei + 1).toString(), sx.ex.name, sx.ex.exerciseId,
                         if (sx.ex.substituted) repo.exercise(sx.ex.originalExerciseId).name else "",
-                        if (st.warmup) "AQ" else n.toString(), if (st.warmup) "Aquecimento" else "Válida",
+                        when {
+                            st.warmup -> "AQ"
+                            st.dropSet -> "$n-DROP"
+                            else -> n.toString()
+                        },
+                        when {
+                            st.warmup -> "Aquecimento"
+                            st.dropSet -> "Drop-set"
+                            else -> "Válida"
+                        },
                         if (withW) num(st.weight) else "", mode.label,
                         if (withW) num(mode.total(st.weight, sx.ex.barWeight)) else "",
                         st.reps.toString(), Units.label(sx.ex.unit),

@@ -1,5 +1,16 @@
 package com.cadock.gym.ui.train
 
+import com.cadock.gym.ui.theme.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.geometry.Size
+import androidx.compose.material3.HorizontalDivider
+import java.util.Calendar
+import kotlin.math.roundToInt
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -22,7 +33,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.cadock.gym.data.db.RoutineItemEntity
 import com.cadock.gym.data.db.RoutineWithItems
-import com.cadock.gym.ui.theme.Danger
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -52,6 +62,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -81,6 +92,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -121,19 +134,11 @@ import com.cadock.gym.ui.components.NumberInputDialog
 import com.cadock.gym.ui.components.SecondaryButton
 import com.cadock.gym.ui.components.Stepper
 import com.cadock.gym.ui.components.fmtDuration
+import com.cadock.gym.ui.components.ExerciseHistorySheet
 import com.cadock.gym.ui.components.fmtKg
+import com.cadock.gym.ui.components.fmtLoadRange
 import com.cadock.gym.ui.components.fmtRange
 import com.cadock.gym.ui.gymViewModel
-import com.cadock.gym.ui.theme.Amber
-import com.cadock.gym.ui.theme.Bg
-import com.cadock.gym.ui.theme.Card2
-import com.cadock.gym.ui.theme.Emerald
-import com.cadock.gym.ui.theme.Ink
-import com.cadock.gym.ui.theme.Line
-import com.cadock.gym.ui.theme.Muted
-import com.cadock.gym.ui.theme.PinYellow
-import com.cadock.gym.ui.theme.Sky
-import com.cadock.gym.ui.theme.Soft
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -181,33 +186,38 @@ private fun RoutinePicker(vm: TrainViewModel, onCreateRoutine: () -> Unit, onOpe
     val catalog by container.repo.catalog.collectAsState()
     var confirmDelete by remember { mutableStateOf<RoutineWithItems?>(null) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Cabeçalho editorial
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
-                    Text(SimpleDateFormat("EEEE, d 'de' MMMM", Locale("pt", "BR")).format(Date()), color = Muted, fontSize = 14.sp)
-                    Text("Bora treinar", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-                    Row(Modifier.clickable(onClick = onOpenCalendar).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.LocalFireDepartment, null, tint = Emerald, modifier = Modifier.size(16.dp))
-                        Text(" $streak " + if (streak == 1) "semana seguida" else "semanas seguidas", color = Muted, fontSize = 13.sp)
-                    }
+                    Text(
+                        SimpleDateFormat("EEEE, d 'de' MMMM", Locale("pt", "BR")).format(Date()),
+                        color = TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    )
+                    Text("Bora treinar", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)
                 }
-                if (routines.isNotEmpty()) BigButton("Nova ficha", icon = Icons.Default.Add, height = 44, onClick = onCreateRoutine)
+                if (routines.isNotEmpty()) NewRoutineButton(onCreateRoutine)
             }
         }
+        item { WeekStrip(done, streak, onOpenCalendar) }
         if (routines.isEmpty()) {
             item {
-                GymCard(Modifier.fillMaxWidth().padding(top = 24.dp), borderColor = Emerald.copy(alpha = 0.5f)) {
-                    Icon(Icons.Default.Bolt, null, tint = Emerald, modifier = Modifier.size(40.dp).align(Alignment.CenterHorizontally))
+                GymCard(Modifier.fillMaxWidth().padding(top = 12.dp), padding = PaddingValues(20.dp)) {
+                    Icon(Icons.Outlined.FitnessCenter, null, tint = TextTertiary, modifier = Modifier.size(32.dp).align(Alignment.CenterHorizontally))
                     Text(
-                        "Nenhuma ficha ainda", fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center,
+                        "Nenhuma ficha ainda", fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = TextAlign.Center,
                     )
                     Text(
                         "Monte sua ficha A, B, C… escolhendo os exercícios no catálogo visual.",
-                        color = Muted, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 16.dp), textAlign = TextAlign.Center,
+                        color = TextSecondary, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 16.dp), textAlign = TextAlign.Center,
                     )
-                    BigButton("+ Criar Minha Primeira Ficha", Modifier.fillMaxWidth(), height = 58, onClick = onCreateRoutine)
+                    BigButton("Criar minha primeira ficha", Modifier.fillMaxWidth(), icon = Icons.Rounded.Add, onClick = onCreateRoutine)
                 }
             }
         }
@@ -215,60 +225,107 @@ private fun RoutinePicker(vm: TrainViewModel, onCreateRoutine: () -> Unit, onOpe
             val isNext = next?.routine?.id == r.routine.id
             val last = done.firstOrNull { it.session.routineId == r.routine.id }
             var expanded by rememberSaveable(r.routine.id) { mutableStateOf(false) }
-            val arrow by animateFloatAsState(if (expanded) 180f else 0f, label = "arrow")
-            GymCard(Modifier.fillMaxWidth(), borderColor = if (isNext) Emerald.copy(alpha = 0.6f) else Line) {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { expanded = !expanded },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LetterBadge(r.routine.letter, r.routine.color, 56, 26)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        if (isNext) Text("PRÓXIMO SUGERIDO", color = Emerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text(r.routine.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val arrow by animateFloatAsState(if (expanded) 180f else 0f, tween(180, easing = FastOutSlowInEasing), label = "arrow")
+            val count = "${r.items.size} exercício${if (r.items.size == 1) "" else "s"}"
+            val lastTxt = last?.session?.finishedAt?.let { "último " + df.format(Date(it)) }
+            GymCard(
+                Modifier.fillMaxWidth().animateContentSize(tween(180, easing = FastOutSlowInEasing)),
+                borderColor = if (isNext) Accent.copy(alpha = 0.35f) else Color.Transparent,
+                padding = if (isNext) PaddingValues(16.dp) else PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                if (isNext) {
+                    // Card herói: o treino do dia
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Today, null, tint = Accent, modifier = Modifier.size(14.dp))
                         Text(
-                            "${r.items.size} exercício${if (r.items.size == 1) "" else "s"} · " + (last?.session?.finishedAt?.let { "último: " + df.format(Date(it)) } ?: "ainda não feito"),
-                            color = Muted, fontSize = 13.sp,
+                            " PRÓXIMO TREINO", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            Icons.Rounded.ExpandMore, if (expanded) "Recolher" else "Ver exercícios", tint = TextSecondary,
+                            modifier = Modifier.size(32.dp).clip(CircleShape).clickable { expanded = !expanded }.padding(4.dp).rotate(arrow),
                         )
                     }
-                    IconButton(onClick = { expanded = !expanded }) {
-                        Icon(Icons.Default.ExpandMore, if (expanded) "Recolher" else "Ver exercícios", tint = Soft, modifier = Modifier.rotate(arrow))
+                    Row(
+                        Modifier.padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).clickable { expanded = !expanded },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LetterBadge(r.routine.letter, r.routine.color, 48, 20, highlight = true)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(r.routine.title, fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOfNotNull(count, "~${estimateMinutes(r)} min", lastTxt ?: "Novo").joinToString(" · "),
+                                color = TextSecondary, fontSize = 13.sp,
+                            )
+                        }
                     }
-                }
-                AnimatedVisibility(visible = expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                    Column(Modifier.padding(top = 10.dp)) {
-                        if (r.items.isEmpty()) {
-                            Text("Nenhum exercício ainda. Toque em Editar para adicionar.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
-                        }
-                        r.sortedItems.forEachIndexed { i, item ->
-                            RoutineItemLine(i + 1, catalog[item.exerciseId]?.name ?: item.exerciseId, item)
-                        }
+                } else {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Row(
-                            Modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, Line, RoundedCornerShape(12.dp)).padding(horizontal = 4.dp),
+                            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { expanded = !expanded },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            LetterBadge(r.routine.letter, r.routine.color, 40, 16)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text(r.routine.title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOfNotNull(count, lastTxt).joinToString(" · "), color = TextSecondary, fontSize = 13.sp, maxLines = 1)
+                            }
+                            Icon(
+                                Icons.Rounded.ExpandMore, if (expanded) "Recolher" else "Ver exercícios", tint = TextTertiary,
+                                modifier = Modifier.padding(horizontal = 6.dp).size(22.dp).rotate(arrow),
+                            )
+                        }
+                        // Play compacto: inicia com 1 toque
+                        val canStart = r.items.isNotEmpty()
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).background(BadgeBg).border(1.dp, BadgeBorder, CircleShape)
+                                .clickable(enabled = canStart) { start(r.routine.id) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, "Iniciar ${r.routine.title}", tint = if (canStart) TextPrimary else TextTertiary, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                }
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = expandVertically(tween(180, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(160, easing = FastOutSlowInEasing)) + fadeOut(tween(120)),
+                ) {
+                    Column(Modifier.padding(top = 10.dp)) {
+                        HorizontalDivider(color = HairlineBorder)
+                        if (r.items.isEmpty()) {
+                            Text("Nenhum exercício ainda. Toque em Editar para adicionar.", color = TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(vertical = 10.dp))
+                        }
+                        Column(Modifier.padding(vertical = 4.dp)) {
+                            r.sortedItems.forEachIndexed { i, item ->
+                                RoutineItemLine(i + 1, catalog[item.exerciseId]?.name ?: item.exerciseId, item)
+                            }
+                        }
+                        HorizontalDivider(color = HairlineBorder)
+                        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { onOpenRoutine(r.routine.id) }) {
-                                Icon(Icons.Default.Edit, null, tint = Emerald, modifier = Modifier.size(18.dp))
-                                Text(" Editar", color = Emerald, fontWeight = FontWeight.SemiBold)
+                                Icon(Icons.Outlined.Edit, null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                Text("  Editar", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             }
                             Spacer(Modifier.weight(1f))
                             IconButton(onClick = { vm.moveRoutine(r.routine.id, -1) }, enabled = index > 0) {
-                                Icon(Icons.Default.KeyboardArrowUp, "Subir ficha", tint = if (index > 0) Soft else Line)
+                                Icon(Icons.Rounded.KeyboardArrowUp, "Subir ficha", tint = if (index > 0) TextSecondary else TextTertiary.copy(alpha = 0.4f))
                             }
                             IconButton(onClick = { vm.moveRoutine(r.routine.id, 1) }, enabled = index < routines.size - 1) {
-                                Icon(Icons.Default.KeyboardArrowDown, "Descer ficha", tint = if (index < routines.size - 1) Soft else Line)
+                                Icon(Icons.Rounded.KeyboardArrowDown, "Descer ficha", tint = if (index < routines.size - 1) TextSecondary else TextTertiary.copy(alpha = 0.4f))
                             }
                             IconButton(onClick = { confirmDelete = r }) {
-                                Icon(Icons.Default.Delete, "Excluir ficha", tint = Danger)
+                                Icon(Icons.Outlined.Delete, "Excluir ficha", tint = Danger.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
                 if (isNext) {
-                    BigButton("Iniciar Treino ${r.routine.letter}", Modifier.fillMaxWidth(), icon = Icons.Default.PlayArrow, enabled = r.items.isNotEmpty()) { start(r.routine.id) }
-                } else {
-                    SecondaryButton("Iniciar Treino ${r.routine.letter}", Modifier.fillMaxWidth(), icon = Icons.Default.PlayArrow, enabled = r.items.isNotEmpty()) { start(r.routine.id) }
+                    Spacer(Modifier.height(14.dp))
+                    BigButton(
+                        "Iniciar ${r.routine.title}", Modifier.fillMaxWidth(), icon = Icons.Rounded.PlayArrow,
+                        enabled = r.items.isNotEmpty(),
+                    ) { start(r.routine.id) }
                 }
             }
         }
@@ -283,22 +340,106 @@ private fun RoutinePicker(vm: TrainViewModel, onCreateRoutine: () -> Unit, onOpe
     }
 }
 
-/** Uma linha da lista de exercícios da ficha: "1. Supino reto · 3 × 8-12 reps · 20 kg" + nota fixa. */
+/** Uma linha da lista de exercícios da ficha: "1  Supino reto · 3 × 8-12 reps · 20 kg" + nota fixa. */
 @Composable
 private fun RoutineItemLine(n: Int, name: String, item: RoutineItemEntity) {
     val mode = LoadMode.of(item.loadMode)
-    val load = if (mode != LoadMode.BODYWEIGHT && item.unit == Units.REPS && item.startWeight > 0) " · ${fmtKg(item.startWeight)} kg ${mode.short}" else ""
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text("$n.", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(26.dp))
+    val load = if (mode != LoadMode.BODYWEIGHT && item.unit == Units.REPS && item.loadMax > 0) " · ${fmtLoadRange(item.loadMin, item.loadMax)} kg ${mode.short}" else ""
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+        Text("$n", color = TextTertiary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(24.dp))
         Column(Modifier.weight(1f)) {
-            Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${item.sets} × ${fmtRange(item.repMin, item.repMax)} ${Units.label(item.unit)}$load", color = Muted, fontSize = 13.sp)
-            if (item.note.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.PushPin, null, tint = PinYellow, modifier = Modifier.size(12.dp).rotate(45f))
-                Text(" ${item.note}", color = PinYellow, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(name, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${item.sets} × ${fmtRange(item.repMin, item.repMax)} ${Units.label(item.unit)}$load", color = TextSecondary, fontSize = 13.sp)
+            if (item.note.isNotBlank()) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.Top) {
+                Icon(Icons.Outlined.PushPin, null, tint = TextTertiary, modifier = Modifier.padding(top = 2.dp).size(12.dp))
+                Text(item.note, color = TextTertiary, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
             }
         }
     }
+}
+
+/** Botão compacto tonal para não competir com o "Iniciar". */
+@Composable
+private fun NewRoutineButton(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.height(40.dp).clip(shape).background(Card2).border(1.dp, HairlineBorder, shape).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Add, null, tint = Accent, modifier = Modifier.size(18.dp))
+        Text(" Nova ficha", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Faixa de consistência: os 7 dias da semana atual, dias treinados em verde, hoje com contorno. */
+@Composable
+private fun WeekStrip(done: List<SessionFull>, streak: Int, onOpenCalendar: () -> Unit) {
+    val days = remember(done) {
+        val cal = Calendar.getInstance().apply { timeInMillis = Stats.mondayOf(System.currentTimeMillis()) }
+        val todayKey = dayKey(System.currentTimeMillis())
+        val trainedKeys = done.mapNotNull { it.session.finishedAt }.map(::dayKey).toSet()
+        (0 until 7).map {
+            val k = dayKey(cal.timeInMillis)
+            val d = Triple(cal.get(Calendar.DAY_OF_MONTH), k in trainedKeys, k == todayKey)
+            cal.add(Calendar.DAY_OF_YEAR, 1); d
+        }
+    }
+    val letters = listOf("S", "T", "Q", "Q", "S", "S", "D")
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable(onClick = onOpenCalendar)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+            days.forEachIndexed { i, (day, trained, today) ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(letters[i], color = if (today) TextPrimary else TextTertiary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Box(
+                        Modifier.padding(top = 4.dp).size(28.dp).clip(CircleShape)
+                            .background(if (trained) Accent else Color.Transparent)
+                            .border(
+                                if (today) 1.5.dp else 1.dp,
+                                when {
+                                    trained -> Accent
+                                    today -> TextPrimary
+                                    else -> HairlineBorder
+                                },
+                                CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "$day", fontSize = 12.sp, fontWeight = if (trained || today) FontWeight.Bold else FontWeight.Medium,
+                            color = when {
+                                trained -> OnAccent
+                                today -> TextPrimary
+                                else -> TextTertiary
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        Box(Modifier.padding(horizontal = 12.dp).width(1.dp).height(32.dp).background(HairlineBorder))
+        Column(horizontalAlignment = Alignment.End) {
+            Text("$streak sem.", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (streak > 0) TextPrimary else TextTertiary)
+            Text("seguidas", fontSize = 11.sp, color = TextTertiary)
+        }
+    }
+}
+
+private fun dayKey(ts: Long): Int = Calendar.getInstance().run { timeInMillis = ts; get(Calendar.YEAR) * 1000 + get(Calendar.DAY_OF_YEAR) }
+
+/** Duração aproximada só para exibição: séries × (execução + descanso) + cardio em minutos, arredondado a 5. */
+private fun estimateMinutes(r: RoutineWithItems): Int {
+    val sec = r.items.sumOf { item ->
+        when (item.unit) {
+            Units.MIN -> item.sets * item.repMax * 60
+            Units.SEC -> item.sets * (item.repMax + item.restSec + 15)
+            else -> item.sets * (40 + item.restSec)
+        }
+    }
+    return ((sec / 60.0) / 5).roundToInt().coerceAtLeast(1) * 5
 }
 
 // ───────────────────────── Treino ativo ─────────────────────────
@@ -311,6 +452,8 @@ private fun ActiveWorkout(vm: TrainViewModel, full: SessionFull) {
     val settings by vm.settings.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    var historyId by remember { mutableStateOf<String?>(null) }
+    val records by vm.records.collectAsState()
     var viewId by remember { mutableStateOf<String?>(null) }
     var swapFor by remember { mutableStateOf<SessionExerciseWithSets?>(null) }
     var confirmFinish by remember { mutableStateOf<String?>(null) }
@@ -330,43 +473,48 @@ private fun ActiveWorkout(vm: TrainViewModel, full: SessionFull) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        // Cabeçalho fixo
-        Column(Modifier.background(Bg).padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                LetterBadge(full.session.letter, full.session.color, 44, 20)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(full.session.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Schedule, null, tint = Muted, modifier = Modifier.size(14.dp))
-                        Text(" ${fmtDuration((now - full.session.startedAt) / 1000)} · $doneCount/$total", color = Muted, fontSize = 13.sp)
-                    }
+        // Cabeçalho fixo compacto: fechar · ficha + tempo/contador · Finalizar, barra de 2dp colada embaixo
+        val progress by animateFloatAsState(
+            if (total == 0) 0f else doneCount / total.toFloat(), tween(180, easing = FastOutSlowInEasing), label = "progress",
+        )
+        Column(Modifier.background(Bg)) {
+            Row(Modifier.padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { confirmCancel = true }) {
+                    Icon(Icons.Rounded.Close, "Cancelar treino", tint = TextSecondary)
                 }
-                Box(
-                    Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Card2).clickable { confirmCancel = true },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Default.Close, "Cancelar treino", tint = Muted) }
-                Spacer(Modifier.width(8.dp))
-                BigButton("Finalizar", height = 44, icon = Icons.Default.Check) { requestFinish() }
+                Column(Modifier.weight(1f).padding(start = 2.dp)) {
+                    Text(
+                        full.session.title.ifBlank { "Treino ${full.session.letter}" },
+                        fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text("${fmtDuration((now - full.session.startedAt) / 1000)} · $doneCount/$total", color = TextSecondary, fontSize = 13.sp)
+                }
+                val shape = RoundedCornerShape(12.dp)
+                Row(
+                    Modifier.height(40.dp).clip(shape).background(Accent).clickable { requestFinish() }.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Check, null, tint = OnAccent, modifier = Modifier.size(18.dp))
+                    Text(" Finalizar", color = OnAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
             }
-            LinearProgressIndicator(
-                progress = { if (total == 0) 0f else doneCount / total.toFloat() },
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
-                color = Emerald, trackColor = Card2, gapSize = 0.dp, drawStopIndicator = {},
-            )
+            Box(Modifier.fillMaxWidth().height(2.dp).background(Card2)) {
+                Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(Accent))
+            }
         }
         LazyColumn(
             Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 140.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 140.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(exercises, key = { it.ex.id }) { sx ->
                 ExerciseCard(
                     index = exercises.indexOf(sx), sx = sx, last = lastPerf[sx.ex.exerciseId], step = settings.weightStep, vm = vm,
-                    onView = { viewId = sx.ex.exerciseId }, onSwap = { swapFor = sx },
+                    record = records[sx.ex.exerciseId], recordLoaded = records.containsKey(sx.ex.exerciseId),
+                    onView = { viewId = sx.ex.exerciseId }, onSwap = { swapFor = sx }, onHistory = { historyId = sx.ex.exerciseId },
                 )
             }
-            item { BigButton("Finalizar treino", Modifier.fillMaxWidth(), icon = Icons.Default.Check) { requestFinish() } }
+            item { BigButton("Finalizar treino", Modifier.fillMaxWidth().padding(top = 6.dp), icon = Icons.Rounded.Check) { requestFinish() } }
         }
     }
 
@@ -375,6 +523,7 @@ private fun ActiveWorkout(vm: TrainViewModel, full: SessionFull) {
             ExerciseDetail(id, compact = true)
         }
     }
+    historyId?.let { ExerciseHistorySheet(it) { historyId = null } }
     val activeExerciseIds = remember(exercises) {
         exercises.flatMap { listOf(it.ex.exerciseId, it.ex.originalExerciseId) }.toSet()
     }
@@ -392,7 +541,8 @@ private fun ActiveWorkout(vm: TrainViewModel, full: SessionFull) {
 @Composable
 private fun ExerciseCard(
     index: Int, sx: SessionExerciseWithSets, last: ExerciseHistory?, step: Double, vm: TrainViewModel,
-    onView: () -> Unit, onSwap: () -> Unit,
+    record: Double?, recordLoaded: Boolean,
+    onView: () -> Unit, onSwap: () -> Unit, onHistory: () -> Unit,
 ) {
     val ex = sx.ex
     val container = LocalContainer.current
@@ -406,7 +556,6 @@ private fun ExerciseCard(
     val unitLabel = Units.label(ex.unit)
     val sets = sx.sortedSets
     val allDone = sets.isNotEmpty() && sets.all { it.done }
-    val lastDone = last?.doneSets.orEmpty()
     // Só sugere subir a carga se a última vez fez TODAS as séries planejadas no topo da faixa
     val progress = ex.unit == Units.REPS && last != null && last.validSets.isNotEmpty() &&
         last.validSets.size >= last.ex.plannedSets.coerceAtLeast(1) && last.validSets.all { it.reps >= ex.repMax }
@@ -414,135 +563,199 @@ private fun ExerciseCard(
     var editReps by remember { mutableStateOf<SetEntity?>(null) }
     // Exercício concluído fica recolhido numa linha só (toque para reabrir)
     var expanded by remember(ex.id) { mutableStateOf(false) }
+    // Maior carga total feita hoje (séries válidas); passa do recorde histórico = novo recorde
+    val todayBest = if (ex.unit == Units.REPS && mode != LoadMode.BODYWEIGHT)
+        sets.filter { it.done && !it.warmup && it.reps > 0 }.maxOfOrNull { ex.totalLoad(it) } else null
+    val newRecord = recordLoaded && todayBest != null && todayBest > 0 && todayBest > (record ?: 0.0)
+    val shownRecord = listOfNotNull(record, todayBest).maxOrNull()?.takeIf { it > 0 }
 
     if (allDone && !expanded) {
         val best = sets.filter { !it.warmup }.maxByOrNull { it.weight }
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Emerald.copy(alpha = 0.08f))
-                .border(1.dp, Emerald.copy(alpha = 0.4f), RoundedCornerShape(18.dp)).clickable { expanded = true }.padding(10.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable { expanded = true }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ExerciseAnimator(meta, Modifier.size(44.dp), showControls = false, cornerRadius = 10)
-            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Text(ex.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ExerciseAnimator(meta, Modifier.size(40.dp), showControls = false, cornerRadius = 10)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(ex.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = TextSecondary)
                 Text(
-                    "${sets.count { !it.warmup }} séries" + (best?.let { " · " + (if (showWeight) "${fmtKg(it.weight)} kg × " else "") + "${it.reps} $unitLabel" } ?: ""),
-                    color = Muted, fontSize = 12.sp,
+                    "${sets.count { !it.warmup && !it.dropSet }} séries" + (best?.let { " · " + (if (showWeight) "${fmtKg(it.weight)} kg × " else "") + "${it.reps} $unitLabel" } ?: ""),
+                    color = TextTertiary, fontSize = 12.sp,
                 )
+                if (newRecord) RecordBadge(compact = true)
             }
-            Icon(Icons.Default.Check, "Concluído", tint = Emerald)
+            Box(Modifier.size(28.dp).clip(CircleShape).background(Accent), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Check, "Concluído", tint = OnAccent, modifier = Modifier.size(18.dp))
+            }
         }
         return
     }
 
-    GymCard(Modifier.fillMaxWidth(), borderColor = if (allDone) Emerald.copy(alpha = 0.5f) else Line, padding = PaddingValues(12.dp)) {
-        Row {
-            ExerciseAnimator(meta, Modifier.size(76.dp).clickable(onClick = onView), showControls = false)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(ex.name, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 21.sp, modifier = Modifier.clickable { if (allDone) expanded = false })
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card)) {
+        // ── Cabeçalho do exercício ──
+        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.Top) {
+            ExerciseAnimator(meta, Modifier.size(56.dp).clickable(onClick = onView), showControls = false, cornerRadius = 12)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                // Toque no nome: histórico rápido do exercício
                 Text(
-                    "${sets.count { !it.warmup }} × ${fmtRange(ex.repMin, ex.repMax)} $unitLabel" +
-                        (if (ex.restSec > 0) " · ${ex.restSec}s descanso" else ""),
-                    color = Muted, fontSize = 13.sp,
+                    ex.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 21.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onHistory),
                 )
-                original?.let { Text("Hoje no lugar de: ${it.name}", color = Amber, fontSize = 12.sp) }
-                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MiniAction("Execução", Icons.Default.Visibility, Soft, onView)
-                    MiniAction("Máquina ocupada", Icons.Default.SwapHoriz, Amber, onSwap)
+                Text(
+                    "${sets.count { !it.warmup && !it.dropSet }} × ${fmtRange(ex.repMin, ex.repMax)} $unitLabel" +
+                        (if (ex.restSec > 0) " · ${ex.restSec}s" else ""),
+                    color = TextSecondary, fontSize = 13.sp,
+                )
+                if (showWeight) {
+                    val parts = listOfNotNull(
+                        if (ex.maxWeight > 0) "Faixa alvo: ${fmtKg(ex.minWeight)} kg – ${fmtKg(ex.maxWeight)} kg${if (mode.short.isNotBlank()) " ${mode.short}" else ""}" else null,
+                        "Recorde: " + (shownRecord?.let { "${fmtKg(it)} kg" } ?: "—"),
+                    )
+                    Text(parts.joinToString(" • "), color = TextTertiary, fontSize = 12.sp, lineHeight = 16.sp)
                 }
             }
+            IconButton(onClick = onView, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Outlined.PlayCircle, "Execução", tint = TextSecondary, modifier = Modifier.size(22.dp))
+            }
+            IconButton(onClick = onHistory, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Rounded.History, "Ver histórico", tint = TextSecondary, modifier = Modifier.size(22.dp))
+            }
         }
-
-        if (progress) ProgressBadge(showWeight, step) { vm.bump(ex.id) }
-
-        if (ex.note.isNotBlank()) {
+        Row(Modifier.padding(start = 80.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PinYellow.copy(alpha = 0.10f)).padding(10.dp),
+                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onSwap).padding(vertical = 6.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.PushPin, null, tint = PinYellow, modifier = Modifier.size(16.dp).rotate(45f))
-                Text("  ${ex.note}", color = PinYellow, fontSize = 14.sp)
+                Icon(Icons.Rounded.SwapHoriz, null, tint = Warning, modifier = Modifier.size(16.dp))
+                Text(" Máquina ocupada", color = TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (newRecord) {
+                Spacer(Modifier.width(8.dp))
+                RecordBadge()
             }
         }
-
-        // Cabeçalho das séries
-        Row(Modifier.padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("SÉR.", Modifier.width(36.dp), color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center)
-            Text(if (showWeight) "KG ${mode.short.uppercase()}" else "", Modifier.weight(1f), color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center)
-            Text(unitLabel.uppercase(), Modifier.weight(1f), color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center)
-            Spacer(Modifier.width(56.dp))
+        original?.let {
+            Text("Hoje no lugar de: ${it.name}", color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(start = 84.dp, end = 12.dp))
         }
 
-        var workIdx = 0
-        sets.forEachIndexed { i, s ->
-            if (!s.warmup) workIdx++
-            val ls = lastDone.getOrNull(i)
-            Column(
-                Modifier.padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp))
-                    .background(if (s.done) Emerald.copy(alpha = 0.10f) else Color.Transparent).padding(2.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        Modifier.width(32.dp).height(50.dp).clip(RoundedCornerShape(10.dp))
-                            .background(if (s.warmup) Sky.copy(alpha = 0.18f) else Color.Transparent)
-                            .clickable { vm.toggleWarmup(s) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(if (s.warmup) "AQ" else "$workIdx", color = if (s.warmup) Sky else Soft, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    }
-                    if (showWeight) {
-                        Stepper(
-                            fmtKg(s.weight),
-                            onMinus = { vm.updateSet(s.copy(weight = maxOf(0.0, com.cadock.gym.data.GymRepository.round2(s.weight - step)))) },
-                            onPlus = { vm.updateSet(s.copy(weight = com.cadock.gym.data.GymRepository.round2(s.weight + step))) },
-                            onValueClick = { editWeight = s },
-                            modifier = Modifier.weight(1f),
+        Column(Modifier.padding(horizontal = 12.dp)) {
+            if (progress) ProgressBadge(showWeight, step) { vm.bump(ex.id) }
+            if (ex.note.isNotBlank()) PinnedNote(ex.note, Modifier.padding(top = 10.dp))
+        }
+
+        HorizontalDivider(Modifier.padding(top = 12.dp), color = HairlineBorder)
+
+        // ── Tabela de séries ──
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ColHeader("SET", Modifier.width(32.dp))
+                ColHeader("ANTERIOR", Modifier.weight(0.7f))
+                ColHeader(
+                    when {
+                        showWeight -> if (mode.short.isBlank() || mode == LoadMode.TOTAL) "KG" else "KG ${mode.short.uppercase()}"
+                        else -> ""
+                    },
+                    Modifier.weight(1.1f),
+                )
+                ColHeader(if (ex.unit == Units.REPS) "REPS" else unitLabel.uppercase(), Modifier.weight(1f))
+                Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Check, null, tint = TextTertiary, modifier = Modifier.size(14.dp))
+                }
+            }
+            val nextPendingId = sets.firstOrNull { !it.done }?.id
+            var workIdx = 0
+            sets.forEach { s ->
+                if (!s.warmup && !s.dropSet) workIdx++
+                // "Anterior" compara série de trabalho N com a série de trabalho N da última vez
+                val ls = if (s.warmup || s.dropSet) null else last?.workSets?.getOrNull(workIdx - 1)
+                val rowBg by animateColorAsState(if (s.done) DoneRow else Color.Transparent, tween(180, easing = FastOutSlowInEasing), label = "row")
+                val dim = if (s.done) TextSecondary else TextPrimary
+                Column(
+                    Modifier
+                        // Drop recuado e conectado à série anterior por uma linha fina âmbar
+                        .then(if (s.dropSet) Modifier.padding(start = 12.dp).drawBehind {
+                            val c = Warning.copy(alpha = 0.5f); val x = -6.dp.toPx()
+                            drawLine(c, Offset(x, -4.dp.toPx()), Offset(x, size.height / 2), 1.5.dp.toPx())
+                            drawLine(c, Offset(x, size.height / 2), Offset(0f, size.height / 2), 1.5.dp.toPx())
+                        } else Modifier)
+                        .padding(vertical = 2.dp).clip(RoundedCornerShape(10.dp)).background(rowBg).padding(vertical = 3.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            Modifier.width(32.dp).height(40.dp).clip(RoundedCornerShape(8.dp))
+                                .then(if (s.dropSet) Modifier else Modifier.clickable { vm.toggleWarmup(s) }),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when {
+                                s.dropSet -> SetKindBadge("D", Warning)
+                                s.warmup -> SetKindBadge("W", WarmupBlue)
+                                else -> Text(
+                                    "$workIdx", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                    color = when {
+                                        s.done -> TextTertiary
+                                        s.id == nextPendingId -> Accent
+                                        else -> TextSecondary
+                                    },
+                                )
+                            }
+                        }
+                        Text(
+                            ls?.let { (if (showWeight) "${fmtKg(it.weight)}×" else "") + it.reps } ?: "—",
+                            Modifier.weight(0.7f), color = TextTertiary, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 1,
                         )
-                    } else {
-                        Text(if (ex.unit == Units.REPS) "peso corporal" else "", Modifier.weight(1f), color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
+                        if (showWeight) {
+                            Stepper(
+                                fmtKg(s.weight),
+                                onMinus = { vm.updateSet(s.copy(weight = maxOf(0.0, com.cadock.gym.data.GymRepository.round2(s.weight - step)))) },
+                                onPlus = { vm.updateSet(s.copy(weight = com.cadock.gym.data.GymRepository.round2(s.weight + step))) },
+                                onValueClick = { editWeight = s },
+                                modifier = Modifier.weight(1.1f), valueColor = dim,
+                            )
+                        } else {
+                            Text(if (ex.unit == Units.REPS) "corporal" else "", Modifier.weight(1.1f), color = TextTertiary, fontSize = 12.sp, textAlign = TextAlign.Center)
+                        }
+                        Stepper(
+                            "${s.reps}",
+                            onMinus = { vm.updateSet(s.copy(reps = maxOf(0, s.reps - 1))) },
+                            onPlus = { vm.updateSet(s.copy(reps = s.reps + 1)) },
+                            onValueClick = { editReps = s },
+                            modifier = Modifier.weight(1f), valueColor = dim,
+                        )
+                        val checkBg by animateColorAsState(if (s.done) Accent else Card2, tween(180, easing = FastOutSlowInEasing), label = "check")
+                        Box(
+                            Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(checkBg)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    vm.toggleDone(ctx, ex, s)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Check, if (s.done) "Desmarcar série" else "Concluir série", tint = if (s.done) OnAccent else TextTertiary, modifier = Modifier.size(22.dp))
+                        }
                     }
-                    Stepper(
-                        "${s.reps}",
-                        onMinus = { vm.updateSet(s.copy(reps = maxOf(0, s.reps - 1))) },
-                        onPlus = { vm.updateSet(s.copy(reps = s.reps + 1)) },
-                        onValueClick = { editReps = s },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box(
-                        Modifier.size(50.dp).clip(RoundedCornerShape(14.dp))
-                            .background(if (s.done) Emerald else Card2)
-                            .border(2.dp, if (s.done) Emerald else Line, RoundedCornerShape(14.dp))
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                vm.toggleDone(ctx, ex, s)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Default.Check, if (s.done) "Desmarcar série" else "Concluir série", tint = if (s.done) Ink else Muted, modifier = Modifier.size(28.dp))
-                    }
-                }
-                val showTotal = showWeight && mode in listOf(LoadMode.PER_SIDE_BAR, LoadMode.PER_SIDE, LoadMode.PER_DUMBBELL)
-                if (s.warmup || ls != null || showTotal) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 1.dp)) {
-                    Text(
-                        when {
-                            s.warmup -> "Aquecimento · fora dos recordes"
-                            ls != null -> "Último: " + (if (showWeight) "${fmtKg(ls.weight)} kg × " else "") + ls.reps + (if (ex.unit != Units.REPS) " $unitLabel" else "")
-                            else -> ""
-                        },
-                        color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f),
-                    )
+                    val showTotal = showWeight && mode in listOf(LoadMode.PER_SIDE_BAR, LoadMode.PER_SIDE, LoadMode.PER_DUMBBELL)
                     if (showTotal) {
-                        Text("= ${fmtKg(mode.total(s.weight, ex.barWeight))} kg total", color = Muted, fontSize = 11.sp)
+                        Text(
+                            "= ${fmtKg(mode.total(s.weight, ex.barWeight))} kg total", color = TextTertiary, fontSize = 11.sp,
+                            modifier = Modifier.fillMaxWidth().padding(end = 48.dp, top = 1.dp), textAlign = TextAlign.End,
+                        )
                     }
                 }
             }
         }
-        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            MiniAction("Série", Icons.Default.Add, Soft) { vm.addSet(ex.id, false) }
-            MiniAction("Aquecimento", Icons.Default.Bolt, Sky) { vm.addSet(ex.id, true) }
+
+        HorizontalDivider(color = HairlineBorder)
+        // ── Rodapé: ações planas ──
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlatAction("Série", Icons.Rounded.Add, TextSecondary) { vm.addSet(ex.id, false) }
+            FlatAction("Aquecimento", Icons.Rounded.Add, WarmupBlue) { vm.addSet(ex.id, true) }
+            // Drop só faz sentido depois de uma série de trabalho
+            if (showWeight && sets.any { !it.warmup }) FlatAction("Drop", Icons.Rounded.Add, Warning) { vm.addDropSet(ctx, ex) }
             Spacer(Modifier.weight(1f))
-            if (sets.size > 1) MiniAction("Remover", Icons.Default.Remove, Muted) { vm.removeLastSet(ex.id) }
+            if (sets.size > 1) IconButton(onClick = { vm.removeLastSet(ex.id) }) {
+                Icon(Icons.Rounded.Remove, "Remover última série", tint = TextTertiary, modifier = Modifier.size(20.dp))
+            }
         }
     }
 
@@ -558,36 +771,74 @@ private fun ExerciseCard(
     }
 }
 
-/** Ação discreta em formato de pílula (sem competir com os botões de série). */
 @Composable
-private fun MiniAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, onClick: () -> Unit) {
-    Row(
-        Modifier.height(36.dp).clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.10f)).clickable(onClick = onClick).padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
-        Text(" $label", color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+private fun ColHeader(text: String, modifier: Modifier) {
+    Text(text, modifier, color = TextTertiary, fontSize = 11.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 1)
+}
+
+/** Selo quadrado de 24dp para séries especiais: W = aquecimento, D = drop-set. */
+@Composable
+private fun SetKindBadge(letter: String, color: Color) {
+    Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+        Text(letter, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
-/** Selo "Meta batida!" com brilho pulsando suavemente. */
+/** Nota fixa: barra lateral fina + pino vetorial, sem bloco colorido. */
 @Composable
-private fun ProgressBadge(showWeight: Boolean, step: Double, onBump: () -> Unit) {
-    val t = rememberInfiniteTransition(label = "glow")
-    val glow by t.animateFloat(0.10f, 0.28f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "a")
-    val scale by t.animateFloat(1f, 1.015f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "s")
+private fun PinnedNote(note: String, modifier: Modifier = Modifier) {
     Row(
-        Modifier.padding(top = 10.dp).fillMaxWidth().scale(scale).clip(RoundedCornerShape(16.dp))
-            .background(Emerald.copy(alpha = glow)).border(1.dp, Emerald.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp)).background(NoteBg)
+            .drawBehind { drawRect(Warning.copy(alpha = 0.5f), size = Size(2.dp.toPx(), size.height)) }
+            .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(Icons.Outlined.PushPin, null, tint = TextTertiary, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+        Text(note, color = TextSecondary, fontSize = 12.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 8.dp).weight(1f))
+    }
+}
+
+private val NoteBg = Color(0xFF171A20)
+
+/** Ação de rodapé: botão de texto plano com ícone colorido pequeno. */
+@Composable
+private fun FlatAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, iconColor: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.height(40.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Default.LocalFireDepartment, null, tint = Emerald, modifier = Modifier.size(24.dp))
-        Text("  Meta batida! Hora de subir a carga hoje", color = Emerald, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Icon(icon, null, tint = iconColor, modifier = Modifier.size(16.dp))
+        Text(" $label", color = TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/** Selo de novo recorde de carga neste treino (ícone vetorial, sem emoji). */
+@Composable
+private fun RecordBadge(compact: Boolean = false) {
+    Row(
+        Modifier.padding(top = if (compact) 3.dp else 0.dp).clip(RoundedCornerShape(6.dp)).background(Warning.copy(alpha = 0.12f))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.EmojiEvents, null, tint = Warning, modifier = Modifier.size(13.dp))
+        Text(" Novo recorde", color = Warning, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Meta batida: faixa tonal discreta (sem brilho pulsante) com o atalho de subir a carga. */
+@Composable
+private fun ProgressBadge(showWeight: Boolean, step: Double, onBump: () -> Unit) {
+    Row(
+        Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(AccentContainer)
+            .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.TrendingUp, null, tint = Accent, modifier = Modifier.size(18.dp))
+        Text("  Meta batida · hora de subir a carga", color = Accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
         if (showWeight) {
             Text(
-                "+${fmtKg(step)}kg", color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Emerald).clickable(onClick = onBump).padding(horizontal = 10.dp, vertical = 7.dp),
+                "+${fmtKg(step)} kg", color = OnAccent, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Accent).clickable(onClick = onBump).padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }
     }
@@ -625,15 +876,15 @@ private fun SwapSheet(
             rank = if (directOnly && busy != null) { list ->
                 SubstituteRanker.rank(busy, list, excludeIds = blockedIds).map { (e, tier) ->
                     e to when (tier) {
-                        SubstituteRanker.DIRECT_PRIORITY -> CardTag("Equivalente direto", Emerald)
-                        else -> CardTag("Mesmo movimento · ${e.equipment}", Sky)
+                        SubstituteRanker.DIRECT_PRIORITY -> CardTag("Equivalente direto", Accent)
+                        else -> CardTag("Mesmo movimento · ${e.equipment}", TextSecondary)
                     }
                 }
             } else null,
             emptyText = if (directOnly) "Nenhum equivalente direto disponível. Toque em \"Todos do músculo\"." else null,
             header = {
                 Text("Máquina ocupada", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                BorderedBox(Amber, Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card2)) {
                     Column(Modifier.padding(12.dp)) {
                         Text("Trocando ${sx.ex.name} só hoje. A ficha original não muda; a carga de hoje fica no histórico do substituto.", fontSize = 14.sp)
                         if (pattern != MovementPattern.OTHER) {
@@ -679,7 +930,7 @@ private enum class Verdict(val color: Color, val icon: androidx.compose.ui.graph
     SOFT(
         Coral, Icons.Default.LocalFireDepartment,
         listOf(
-            "Hoje você malhou fofo, parabéns! 🧸" to "Faltou metade da ficha. Veio só passear no ar-condicionado?",
+            "Hoje você malhou fofo, parabéns!" to "Faltou metade da ficha. Veio só passear no ar-condicionado?",
             "Treino pela metade não seca barriga!" to "O resto dos exercícios ficou pra próxima encarnação?",
             "Modo passeio ativado!" to "Com essa quantidade de séries, nem o suor apareceu direito.",
         ),
@@ -700,23 +951,21 @@ private fun FinishDialog(f: FinishSummary, onClose: () -> Unit, onCalendar: () -
     // Sorteia a frase uma vez por treino finalizado (não muda ao recompor)
     val (title, line) = remember(f.session.id) { verdict.phrases.random() }
     Dialog(onDismissRequest = onClose) {
-        GymCard(Modifier.fillMaxWidth(), padding = PaddingValues(20.dp), borderColor = verdict.color.copy(alpha = 0.5f)) {
-            val t = rememberInfiniteTransition(label = "pop")
-            val s by t.animateFloat(0.95f, 1.08f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "s")
+        GymCard(Modifier.fillMaxWidth(), padding = PaddingValues(20.dp), borderColor = HairlineBorder) {
             Box(
-                Modifier.align(Alignment.CenterHorizontally).size(84.dp).scale(if (verdict == Verdict.COMPLETE) s else 1f)
-                    .clip(CircleShape).background(verdict.color.copy(alpha = 0.15f)),
+                Modifier.align(Alignment.CenterHorizontally).size(72.dp)
+                    .clip(CircleShape).background(verdict.color.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     verdict.icon, null,
                     // "Fogo apagando": chama desbotada e caída para o lado
                     tint = if (verdict == Verdict.SOFT) verdict.color.copy(alpha = 0.55f) else verdict.color,
-                    modifier = Modifier.size(46.dp).rotate(if (verdict == Verdict.SOFT) -20f else 0f),
+                    modifier = Modifier.size(36.dp).rotate(if (verdict == Verdict.SOFT) -20f else 0f),
                 )
             }
             Text(
-                title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = verdict.color, lineHeight = 28.sp,
+                title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = verdict.color, lineHeight = 27.sp,
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = TextAlign.Center,
             )
             Text(line, color = Soft, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center)
@@ -733,7 +982,7 @@ private fun FinishDialog(f: FinishSummary, onClose: () -> Unit, onCalendar: () -
             )
             LinearProgressIndicator(
                 progress = { f.completionPct / 100f },
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(8.dp).clip(RoundedCornerShape(4.dp)),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp).clip(RoundedCornerShape(2.dp)),
                 color = verdict.color, trackColor = Card2, gapSize = 0.dp, drawStopIndicator = {},
             )
 
@@ -743,9 +992,13 @@ private fun FinishDialog(f: FinishSummary, onClose: () -> Unit, onCalendar: () -
                 Stat("Recordes", "${f.prs.size}", Modifier.weight(1f))
             }
             f.prs.forEach { p ->
-                BorderedBox(Emerald, Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    Column(Modifier.padding(10.dp)) {
-                        Text("🏆 ${p.name}", fontWeight = FontWeight.SemiBold)
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(Card2).padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.EmojiEvents, null, tint = Warning, modifier = Modifier.size(20.dp))
+                    Column(Modifier.padding(start = 10.dp)) {
+                        Text(p.name, fontWeight = FontWeight.SemiBold)
                         Text(
                             (if (p.type == "carga") "Recorde de carga: " else "Recorde de volume: ") + "${fmtKg(p.value)} kg (antes ${fmtKg(p.prev)} kg)",
                             color = Soft, fontSize = 13.sp,
@@ -763,8 +1016,8 @@ private fun FinishDialog(f: FinishSummary, onClose: () -> Unit, onCalendar: () -
 
 @Composable
 private fun Stat(label: String, value: String, modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(16.dp)).background(Card2).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, maxLines = 1)
+    Column(modifier.clip(RoundedCornerShape(12.dp)).background(Card2).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1)
         Text(label, color = Muted, fontSize = 11.sp)
     }
 }
