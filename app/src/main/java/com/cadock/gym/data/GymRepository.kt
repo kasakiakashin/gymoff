@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -187,7 +189,8 @@ class GymRepository(
         return rDao.insert(
             RoutineEntity(
                 letter = letter, title = "Treino $letter", color = ROUTINE_COLORS[existing.size % ROUTINE_COLORS.size],
-                position = existing.size,
+                // maior posição + 1: depois de excluir fichas, o tamanho da lista pode repetir uma posição
+                position = (existing.maxOfOrNull { it.position } ?: -1) + 1,
             )
         )
     }
@@ -195,33 +198,28 @@ class GymRepository(
     suspend fun updateRoutine(r: RoutineEntity) = rDao.update(r)
     suspend fun deleteRoutine(id: Long) = rDao.delete(id)
 
-    suspend fun moveRoutine(id: Long, delta: Int) {
+    suspend fun moveRoutine(id: Long, delta: Int) = db.withTransaction {
         val list = rDao.getRoutines().toMutableList()
         val i = list.indexOfFirst { it.id == id }
         val j = i + delta
-        if (i < 0 || j !in list.indices) return
+        if (i < 0 || j !in list.indices) return@withTransaction
         java.util.Collections.swap(list, i, j)
         rDao.updateAll(list.mapIndexed { k, r -> r.copy(position = k) })
     }
 
-    suspend fun duplicateRoutine(id: Long): Long? {
-        val src = rDao.get(id) ?: return null
+    suspend fun duplicateRoutine(id: Long): Long? = db.withTransaction {
+        val src = rDao.get(id) ?: return@withTransaction null
         val newId = createRoutine()
         val created = rDao.get(newId)!!.routine
         rDao.update(created.copy(title = src.routine.title + " (cópia)", color = src.routine.color))
         src.sortedItems.forEach { rDao.insertItem(it.copy(id = 0, routineId = newId)) }
-        return newId
+        newId
     }
 
     suspend fun addItem(routineId: Long, e: ExerciseEntity): Long {
         val r = rDao.get(routineId) ?: return -1
         val cardio = e.muscleGroup == "Cardio"
-        val mode = when {
-            cardio || e.equipment == "Peso Corporal" -> LoadMode.BODYWEIGHT
-            e.equipment == "Halter" -> LoadMode.PER_DUMBBELL
-            e.equipment == "Barra" -> LoadMode.PER_SIDE_BAR
-            else -> LoadMode.TOTAL
-        }
+        val mode = LoadMode.defaultFor(e.muscleGroup, e.equipment)
         return rDao.insertItem(
             RoutineItemEntity(
                 routineId = routineId, exerciseId = e.id, position = (r.items.maxOfOrNull { it.position } ?: -1) + 1,
@@ -231,14 +229,37 @@ class GymRepository(
         )
     }
 
-    suspend fun updateItem(i: RoutineItemEntity) = rDao.updateItem(i)
+    /** Edita o item a partir do valor atual do banco (toques rápidos e digitação não se perdem). */
+    suspend fun editItem(id: Long, f: (RoutineItemEntity) -> RoutineItemEntity) = editLock.withLock {
+        db.withTransaction { rDao.getItem(id)?.let { rDao.updateItem(f(it)) } }
+    }
+
+    /** Troca definitiva na ficha: mantém séries/reps, mas a carga e o modo antigos não valem para outro equipamento. */
+    suspend fun replaceItemExercise(i: RoutineItemEntity, newExerciseId: String) {
+        if (i.exerciseId == newExerciseId) return
+        val e = exercise(newExerciseId)
+        val cardio = e.muscleGroup == "Cardio"
+        val wasCardio = i.unit == Units.MIN
+        val base = i.copy(
+            exerciseId = newExerciseId, loadMode = LoadMode.defaultFor(e.muscleGroup, e.equipment).name,
+            startWeight = 0.0, maxWeight = 0.0,
+        )
+        rDao.updateItem(
+            when {
+                cardio && !wasCardio -> base.copy(sets = 1, repMin = 20, repMax = 25, unit = Units.MIN, restSec = 0)
+                !cardio && wasCardio -> base.copy(sets = 3, repMin = 8, repMax = 12, unit = Units.REPS, restSec = 90)
+                else -> base
+            }
+        )
+    }
+
     suspend fun removeItem(i: RoutineItemEntity) = rDao.deleteItem(i)
 
-    suspend fun moveItem(routineId: Long, itemId: Long, delta: Int) {
-        val items = rDao.get(routineId)?.sortedItems?.toMutableList() ?: return
+    suspend fun moveItem(routineId: Long, itemId: Long, delta: Int) = db.withTransaction {
+        val items = rDao.get(routineId)?.sortedItems?.toMutableList() ?: return@withTransaction
         val i = items.indexOfFirst { it.id == itemId }
         val j = i + delta
-        if (i < 0 || j !in items.indices) return
+        if (i < 0 || j !in items.indices) return@withTransaction
         java.util.Collections.swap(items, i, j)
         rDao.updateItems(items.mapIndexed { k, it -> it.copy(position = k) })
     }
@@ -246,6 +267,8 @@ class GymRepository(
     // ───────────── Treino ativo ─────────────
 
     suspend fun startSession(routineId: Long): Long = db.withTransaction {
+        // Toque duplo em "Iniciar" não pode criar dois treinos ativos
+        sDao.activeId()?.let { return@withTransaction it }
         val r = rDao.get(routineId) ?: return@withTransaction -1L
         val sid = sDao.insert(
             SessionEntity(
@@ -275,23 +298,57 @@ class GymRepository(
 
     /** Séries pré-preenchidas com o último treino do exercício (ou carga inicial da ficha). */
     private suspend fun buildSets(exId: Long, item: RoutineItemEntity, exerciseId: String, substituted: Boolean): List<SetEntity> {
-        val last = sDao.history(exerciseId, -1, 1).firstOrNull()?.workSets.orEmpty()
+        // Execução antiga em outra unidade (ex.: segundos × reps) não serve de referência
+        val hist = sDao.history(exerciseId, -1, 1).firstOrNull()?.takeIf { it.ex.unit == item.unit }
+        val last = hist?.workSets.orEmpty()
+        val fallback = if (substituted || LoadMode.of(item.loadMode) == LoadMode.BODYWEIGHT) 0.0 else item.loadMin
         return (0 until maxOf(1, item.sets)).map { i ->
             val ls = last.getOrNull(i) ?: last.lastOrNull()
             SetEntity(
                 sessionExerciseId = exId, position = i,
-                weight = ls?.weight ?: if (substituted) 0.0 else item.loadMin,
+                weight = ls?.let { hist?.weightIn(it, item.loadMode, item.barWeight) } ?: fallback,
                 reps = ls?.reps ?: item.repMin,
             )
         }
     }
 
-    suspend fun updateSet(s: SetEntity) = sDao.updateSet(s)
+    /** Edita a série a partir do valor atual do banco: toques rápidos em + e − não se perdem. */
+    suspend fun editSet(id: Long, f: (SetEntity) -> SetEntity) = editLock.withLock {
+        db.withTransaction { sDao.getSet(id)?.let { sDao.updateSet(f(it)) } }
+    }
+
+    /** Mantém as edições na ordem dos toques. */
+    private val editLock = Mutex()
+
+    enum class Toggle { IGNORED, REST, NO_REST, UNDONE_LAST, UNDONE }
+
+    /** Marca/desmarca a série vista pela UI como [wasDone]; toque repetido com estado antigo é ignorado. */
+    suspend fun toggleDone(id: Long, wasDone: Boolean): Toggle = db.withTransaction {
+        val s = sDao.getSet(id)
+        if (s == null || s.done != wasDone) return@withTransaction Toggle.IGNORED
+        val sets = sDao.getSets(s.sessionExerciseId)
+        if (s.done) {
+            val isLast = sets.none { it.id != s.id && (it.doneAt ?: 0) > (s.doneAt ?: 0) }
+            sDao.updateSet(s.copy(done = false, doneAt = null))
+            return@withTransaction if (isLast) Toggle.UNDONE_LAST else Toggle.UNDONE
+        }
+        sDao.updateSet(s.copy(done = true, doneAt = System.currentTimeMillis()))
+        // Copia a carga para as próximas séries de trabalho ainda zeradas (menos toques)
+        if (!s.warmup && !s.dropSet && s.weight > 0) {
+            sDao.updateSets(
+                sets.filter { it.position > s.position && !it.done && !it.warmup && !it.dropSet && it.weight == 0.0 }
+                    .map { it.copy(weight = s.weight) }
+            )
+        }
+        // Drop-set é feito sem descanso: se a próxima série é um drop pendente, o cronômetro espera o drop terminar
+        val next = sets.firstOrNull { it.position > s.position }
+        if (next != null && next.dropSet && !next.done) Toggle.NO_REST else Toggle.REST
+    }
 
     suspend fun addSet(exId: Long, warmup: Boolean) = db.withTransaction {
         val sets = sDao.getSets(exId)
         if (warmup) {
-            val first = sets.firstOrNull()
+            val first = sets.firstOrNull { !it.warmup } ?: sets.firstOrNull()
             sDao.updateSets(sets.map { it.copy(position = it.position + 1) })
             sDao.insertSet(
                 SetEntity(
@@ -328,12 +385,12 @@ class GymRepository(
         )
     }
 
-    suspend fun removeLastSet(exId: Long) {
+    suspend fun removeLastSet(exId: Long) = db.withTransaction {
         val sets = sDao.getSets(exId)
         if (sets.size > 1) sDao.deleteSet(sets.last())
     }
 
-    suspend fun bumpWeights(exId: Long, step: Double) {
+    suspend fun bumpWeights(exId: Long, step: Double) = db.withTransaction {
         val sets = sDao.getSets(exId)
         sDao.updateSets(sets.filter { !it.done && !it.warmup && !it.dropSet }.map { it.copy(weight = round2(it.weight + step)) })
     }
@@ -341,16 +398,26 @@ class GymRepository(
     /** "Máquina ocupada": troca só nesta sessão; a ficha original não muda. */
     suspend fun substitute(sessionExerciseId: Long, newExerciseId: String) = db.withTransaction {
         val ex = sDao.getExercise(sessionExerciseId) ?: return@withTransaction
-        val item = ex.routineItemId?.let { rDao.getItem(it) } ?: RoutineItemEntity(
+        val saved = ex.routineItemId?.let { rDao.getItem(it) }
+        val base = saved ?: RoutineItemEntity(
             id = 0, routineId = 0, exerciseId = ex.originalExerciseId, position = ex.position, sets = ex.plannedSets,
             repMin = ex.repMin, repMax = ex.repMax, unit = ex.unit, restSec = ex.restSec, loadMode = ex.loadMode,
             barWeight = ex.barWeight, note = ex.note,
         )
         sDao.deleteSetsOf(ex.id)
         val backToOriginal = newExerciseId == ex.originalExerciseId
+        // Outra máquina, outro modo de carga: usa o da última vez nesse exercício ou o natural do equipamento
+        val e = exercise(newExerciseId)
+        val last = sDao.history(newExerciseId, -1, 1).firstOrNull()?.ex
+        val mode = LoadMode.defaultFor(e.muscleGroup, e.equipment).name
+        val item = when {
+            backToOriginal && saved != null -> base
+            last != null && last.unit == base.unit -> base.copy(loadMode = last.loadMode, barWeight = last.barWeight)
+            else -> base.copy(loadMode = mode)
+        }
         sDao.updateExercise(
             ex.copy(
-                exerciseId = newExerciseId, name = exercise(newExerciseId).name,
+                exerciseId = newExerciseId, name = e.name, loadMode = item.loadMode, barWeight = item.barWeight,
                 minWeight = if (backToOriginal) item.loadMin else 0.0,
                 maxWeight = if (backToOriginal) item.loadMax else 0.0,
             )
@@ -361,8 +428,9 @@ class GymRepository(
     suspend fun cancelSession(id: Long) = sDao.delete(id)
     suspend fun deleteSession(id: Long) = sDao.delete(id)
 
-    suspend fun finishSession(id: Long): FinishSummary? {
-        val full = sDao.getFull(id) ?: return null
+    suspend fun finishSession(id: Long): FinishSummary? = db.withTransaction {
+        // Toque duplo em "Finalizar": o segundo não pode regravar o treino
+        val full = sDao.getFull(id)?.takeIf { it.session.status == SessionEntity.STATUS_ACTIVE } ?: return@withTransaction null
         val prs = mutableListOf<PersonalRecord>()
         var volume = 0.0
         var setsDone = 0
@@ -394,7 +462,7 @@ class GymRepository(
             prsJson = AppJson.encodeToString(prs.toList()),
         )
         sDao.update(done)
-        return FinishSummary(done, done.durationSec, setsDone, volume, prs, planned, completed)
+        FinishSummary(done, done.durationSec, setsDone, volume, prs, planned, completed)
     }
 
     companion object {

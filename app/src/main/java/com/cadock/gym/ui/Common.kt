@@ -30,7 +30,7 @@ object Stats {
 
     /** Semanas consecutivas com ao menos 1 treino (a semana atual sem treino ainda não quebra a sequência). */
     fun weeklyStreak(done: List<SessionFull>): Int {
-        val weeks = done.map { mondayOf(it.session.finishedAt ?: it.session.startedAt) }.toSet()
+        val weeks = done.map { mondayOf(it.session.startedAt) }.toSet()
         var w = mondayOf(System.currentTimeMillis())
         if (w !in weeks) w = prevWeek(w)
         var n = 0
@@ -40,7 +40,7 @@ object Stats {
 
     fun thisWeek(done: List<SessionFull>): Int {
         val m = mondayOf(System.currentTimeMillis())
-        return done.count { (it.session.finishedAt ?: 0) >= m }
+        return done.count { it.session.startedAt >= m }
     }
 
     fun suggestNext(routines: List<RoutineWithItems>, done: List<SessionFull>): RoutineWithItems? {

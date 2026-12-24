@@ -158,7 +158,7 @@ fun ExerciseDetail(
                 Column(Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card2).padding(10.dp)) {
                     Text(df.format(Date(h.finishedAt)), color = Muted, fontSize = 12.sp)
                     Text(
-                        h.doneSets.joinToString("  ·  ") { (if (it.warmup) "(aq) " else "") + "${fmtKg(it.weight)}×${it.reps}" },
+                        h.doneSets.joinToString("  ·  ") { h.describe(it) },
                         fontSize = 14.sp,
                     )
                 }
@@ -217,7 +217,7 @@ fun ExerciseDetail(
 
         if (e.isCustom) {
             Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryButton("Editar", Modifier.weight(1f), icon = Icons.Default.Edit) { onEditCustom?.invoke(e.id) }
+                if (onEditCustom != null) SecondaryButton("Editar", Modifier.weight(1f), icon = Icons.Default.Edit) { onEditCustom(e.id) }
                 SecondaryButton("Excluir", Modifier.weight(1f), icon = Icons.Default.Delete, color = Danger) { confirmDelete = true }
             }
         }
@@ -225,7 +225,9 @@ fun ExerciseDetail(
 
     if (confirmDelete) {
         ConfirmDialog("Excluir exercício", "Excluir \"${e.name}\" do catálogo? O histórico de treinos é mantido.", "Excluir", { confirmDelete = false }, danger = true) {
-            scope.launch { repo.deleteCustomExercise(e.id); onDeleted?.invoke() }
+            // Escopo do app: o exercício some da tela ao ser excluído e cancelaria a própria exclusão
+            container.appScope.launch { repo.deleteCustomExercise(e.id) }
+            onDeleted?.invoke()
         }
     }
 }

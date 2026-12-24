@@ -286,7 +286,7 @@ private fun SessionSummary(s: SessionFull, onDelete: () -> Unit) {
                 if (sx.ex.substituted) Text("substituiu ${catalog[sx.ex.originalExerciseId]?.name ?: sx.ex.originalExerciseId}", color = Amber, fontSize = 12.sp)
                 Text(
                     doneSets.joinToString("   ") { st ->
-                        (if (st.warmup) "AQ " else "") + (if (withW) "${fmtKg(st.weight)}kg×" else "") + st.reps + if (sx.ex.unit != Units.REPS) " ${Units.label(sx.ex.unit)}" else ""
+                        (if (st.warmup) "AQ " else if (st.dropSet) "DROP " else "") + (if (withW) "${fmtKg(st.weight)}kg×" else "") + st.reps + if (sx.ex.unit != Units.REPS) " ${Units.label(sx.ex.unit)}" else ""
                     },
                     color = Soft, fontSize = 14.sp,
                 )
@@ -307,6 +307,7 @@ private fun BackupSection() {
     val c = LocalContainer.current
     val scope = rememberCoroutineScope()
     var msg by remember { mutableStateOf("") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var pendingImport by remember { mutableStateOf<Uri?>(null) }
     val stamp = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(Date())
 
@@ -338,6 +339,7 @@ private fun BackupSection() {
     pendingImport?.let { uri ->
         ConfirmDialog("Importar backup", "Isso SUBSTITUI todas as fichas e o histórico deste aparelho pelos dados do arquivo. Continuar?", "Importar", { pendingImport = null }, danger = true) {
             scope.launch {
+                com.cadock.gym.timer.RestTimer.skip(ctx.applicationContext)
                 msg = runCatching { c.backup.importJson(uri).let { "Importado ${it.routines} ficha(s), ${it.sessions} treino(s)" } }.getOrElse { "Erro: ${it.message}" }
             }
         }

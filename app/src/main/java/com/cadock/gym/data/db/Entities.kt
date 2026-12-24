@@ -199,6 +199,21 @@ data class ExerciseHistory(
     /** Séries de trabalho "de verdade" (sem aquecimento e sem drop): base do pré-preenchimento e da meta. */
     val workSets get() = sortedSets.filter { it.done && !it.warmup && !it.dropSet }
     val dropSets get() = sortedSets.filter { it.done && it.dropSet }
+
+    /** Carga de uma série antiga na unidade usada hoje (o modo de carga pode ter mudado desde então). */
+    fun weightIn(s: SetEntity, loadMode: String, bar: Double): Double? =
+        LoadMode.convert(s.weight, LoadMode.of(ex.loadMode), ex.barWeight, LoadMode.of(loadMode), bar)
+
+    /** "60×8", "DROP 48×8", "12 reps" (peso corporal) ou "30 seg". Cargas em kg totais. */
+    fun describe(s: SetEntity): String {
+        val tag = when {
+            s.warmup -> "AQ "
+            s.dropSet -> "DROP "
+            else -> ""
+        }
+        val weighted = ex.unit == Units.REPS && LoadMode.of(ex.loadMode) != LoadMode.BODYWEIGHT
+        return tag + if (weighted) "${com.cadock.gym.ui.components.fmtKg(ex.totalLoad(s))}×${s.reps}" else "${s.reps} ${Units.label(ex.unit)}"
+    }
 }
 
 object Units {
@@ -230,5 +245,24 @@ enum class LoadMode(val label: String, val short: String) {
 
     companion object {
         fun of(s: String) = entries.firstOrNull { it.name == s } ?: TOTAL
+
+        /** Modo natural de um equipamento (usado ao adicionar ou trocar exercício). */
+        fun defaultFor(muscleGroup: String, equipment: String) = when {
+            muscleGroup == "Cardio" || equipment == "Peso Corporal" -> BODYWEIGHT
+            equipment == "Halter" -> PER_DUMBBELL
+            equipment == "Barra" -> PER_SIDE_BAR
+            else -> TOTAL
+        }
+
+        /**
+         * Leva uma carga digitada num modo para outro mantendo o peso real (ex.: 60 kg total → 20 kg por lado + barra de 20).
+         * Null quando não há equivalência (peso corporal).
+         */
+        fun convert(weight: Double, from: LoadMode, fromBar: Double, to: LoadMode, toBar: Double): Double? = when {
+            to == BODYWEIGHT -> 0.0
+            from == BODYWEIGHT -> null
+            from == to -> weight
+            else -> Math.round(to.fromTotal(from.total(weight, fromBar), toBar) * 2) / 2.0
+        }
     }
 }

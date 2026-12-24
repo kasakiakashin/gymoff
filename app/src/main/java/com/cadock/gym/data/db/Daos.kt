@@ -114,6 +114,12 @@ interface SessionDao {
     @Query("SELECT * FROM sessions WHERE status = 'ACTIVE' ORDER BY startedAt DESC LIMIT 1")
     fun observeActive(): Flow<SessionFull?>
 
+    @Query("SELECT id FROM sessions WHERE status = 'ACTIVE' ORDER BY startedAt DESC LIMIT 1")
+    suspend fun activeId(): Long?
+
+    @Query("SELECT * FROM sets WHERE id = :id")
+    suspend fun getSet(id: Long): SetEntity?
+
     @Transaction
     @Query("SELECT * FROM sessions WHERE status = 'DONE' ORDER BY finishedAt DESC")
     fun observeDone(): Flow<List<SessionFull>>
@@ -180,7 +186,7 @@ interface SessionDao {
         """SELECT se.*, s.finishedAt AS finishedAt FROM session_exercises se
            JOIN sessions s ON s.id = se.sessionId
            WHERE se.exerciseId = :exId AND s.status = 'DONE' AND s.id != :excludeSessionId
-             AND EXISTS (SELECT 1 FROM sets st WHERE st.sessionExerciseId = se.id AND st.done = 1)
+             AND EXISTS (SELECT 1 FROM sets st WHERE st.sessionExerciseId = se.id AND st.done = 1 AND st.warmup = 0)
            ORDER BY s.finishedAt DESC LIMIT :limit"""
     )
     suspend fun history(exId: String, excludeSessionId: Long, limit: Int): List<ExerciseHistory>

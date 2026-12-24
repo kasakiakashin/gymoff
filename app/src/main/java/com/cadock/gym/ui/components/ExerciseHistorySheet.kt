@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cadock.gym.data.db.ExerciseHistory
+import com.cadock.gym.data.db.LoadMode
 import com.cadock.gym.data.db.Units
 import com.cadock.gym.ui.theme.Amber
 import com.cadock.gym.ui.theme.Card
@@ -72,8 +73,8 @@ fun ExerciseHistorySheet(exerciseId: String, onDismiss: () -> Unit) {
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HistoryStat("Recorde de carga", d.best?.let { "${fmtKg(it)} kg" } ?: "—", Modifier.weight(1f))
-                    HistoryStat("Maior volume (sessão)", d.bestVolume?.let { "${fmtKg(it)} kg" } ?: "—", Modifier.weight(1f))
+                    HistoryStat("Recorde de carga", d.best?.takeIf { it > 0 }?.let { "${fmtKg(it)} kg" } ?: "—", Modifier.weight(1f))
+                    HistoryStat("Maior volume (sessão)", d.bestVolume?.takeIf { it > 0 }?.let { "${fmtKg(it)} kg" } ?: "—", Modifier.weight(1f))
                 }
             }
             if (d.sessions.isEmpty()) {
@@ -96,8 +97,7 @@ private fun HistoryStat(label: String, value: String, modifier: Modifier) {
 
 @Composable
 private fun SessionRow(h: ExerciseHistory, date: String) {
-    val isReps = h.ex.unit == Units.REPS
-    val unit = Units.label(h.ex.unit)
+    val isReps = h.ex.unit == Units.REPS && LoadMode.of(h.ex.loadMode) != LoadMode.BODYWEIGHT
     val done = h.doneSets
     val work = done.count { !it.warmup && !it.dropSet }
     val drops = done.count { it.dropSet }
@@ -110,14 +110,7 @@ private fun SessionRow(h: ExerciseHistory, date: String) {
             )
         }
         Text(
-            done.joinToString("  ·  ") { s ->
-                val tag = when {
-                    s.warmup -> "AQ "
-                    s.dropSet -> "DROP "
-                    else -> ""
-                }
-                tag + (if (isReps) "${fmtKg(h.ex.totalLoad(s))}×${s.reps}" else "${s.reps} $unit")
-            },
+            done.joinToString("  ·  ") { h.describe(it) },
             color = Soft, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp),
         )
         if (isReps) Text("kg totais × repetições", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))

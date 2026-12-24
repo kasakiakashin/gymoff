@@ -135,6 +135,9 @@ import com.cadock.gym.ui.components.SecondaryButton
 import com.cadock.gym.ui.components.Stepper
 import com.cadock.gym.ui.components.fmtDuration
 import com.cadock.gym.ui.components.ExerciseHistorySheet
+import com.cadock.gym.ui.components.FitText
+import com.cadock.gym.data.GymRepository.Companion.round2
+import com.cadock.gym.data.db.ExerciseEntity
 import com.cadock.gym.ui.components.fmtKg
 import com.cadock.gym.ui.components.fmtLoadRange
 import com.cadock.gym.ui.components.fmtRange
@@ -162,8 +165,10 @@ fun TrainScreen(onCreateRoutine: () -> Unit, onOpenRoutine: (Long) -> Unit, onOp
 
 @Composable
 private fun RoutinePicker(vm: TrainViewModel, onCreateRoutine: () -> Unit, onOpenRoutine: (Long) -> Unit, onOpenCalendar: () -> Unit) {
-    val routines by vm.routines.collectAsState()
-    val done by vm.done.collectAsState()
+    val loadedRoutines by vm.routines.collectAsState()
+    val loadedDone by vm.done.collectAsState()
+    val routines = loadedRoutines ?: return
+    val done = loadedDone ?: return
     val ctx = LocalContext.current
     val container = LocalContainer.current
     var pendingStart by remember { mutableStateOf<Long?>(null) }
@@ -182,7 +187,7 @@ private fun RoutinePicker(vm: TrainViewModel, onCreateRoutine: () -> Unit, onOpe
 
     val next = Stats.suggestNext(routines, done)
     val streak = Stats.weeklyStreak(done)
-    val df = remember { SimpleDateFormat("dd 'de' MMM", Locale("pt", "BR")) }
+    val df = remember { SimpleDateFormat("dd/MM", Locale("pt", "BR")) }
     val catalog by container.repo.catalog.collectAsState()
     var confirmDelete by remember { mutableStateOf<RoutineWithItems?>(null) }
 
@@ -268,7 +273,7 @@ private fun RoutinePicker(vm: TrainViewModel, onCreateRoutine: () -> Unit, onOpe
                             LetterBadge(r.routine.letter, r.routine.color, 40, 16)
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                 Text(r.routine.title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(listOfNotNull(count, lastTxt).joinToString(" · "), color = TextSecondary, fontSize = 13.sp, maxLines = 1)
+                                Text(listOfNotNull(count, lastTxt).joinToString(" · "), color = TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Icon(
                                 Icons.Rounded.ExpandMore, if (expanded) "Recolher" else "Ver exercícios", tint = TextTertiary,
@@ -377,7 +382,7 @@ private fun WeekStrip(done: List<SessionFull>, streak: Int, onOpenCalendar: () -
     val days = remember(done) {
         val cal = Calendar.getInstance().apply { timeInMillis = Stats.mondayOf(System.currentTimeMillis()) }
         val todayKey = dayKey(System.currentTimeMillis())
-        val trainedKeys = done.mapNotNull { it.session.finishedAt }.map(::dayKey).toSet()
+        val trainedKeys = done.map { dayKey(it.session.startedAt) }.toSet()
         (0 until 7).map {
             val k = dayKey(cal.timeInMillis)
             val d = Triple(cal.get(Calendar.DAY_OF_MONTH), k in trainedKeys, k == todayKey)
@@ -547,7 +552,8 @@ private fun ExerciseCard(
     val ex = sx.ex
     val container = LocalContainer.current
     val catalog by container.repo.catalog.collectAsState()
-    val meta = catalog[ex.exerciseId] ?: return
+    // Exercício personalizado excluído no meio do treino: o card continua, só sem foto
+    val meta = catalog[ex.exerciseId] ?: ExerciseEntity(id = ex.exerciseId, name = ex.name)
     val original = if (ex.substituted) catalog[ex.originalExerciseId] else null
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -557,8 +563,10 @@ private fun ExerciseCard(
     val sets = sx.sortedSets
     val allDone = sets.isNotEmpty() && sets.all { it.done }
     // Só sugere subir a carga se a última vez fez TODAS as séries planejadas no topo da faixa
-    val progress = ex.unit == Units.REPS && last != null && last.validSets.isNotEmpty() &&
-        last.validSets.size >= last.ex.plannedSets.coerceAtLeast(1) && last.validSets.all { it.reps >= ex.repMax }
+    // (drop-set não conta: é bônus e costuma sair com menos repetições)
+    val progress = ex.unit == Units.REPS && last != null && last.ex.unit == ex.unit && last.workSets.isNotEmpty() &&
+        last.workSets.size >= last.ex.plannedSets.coerceAtLeast(1) && last.workSets.all { it.reps >= ex.repMax }
+    var confirmRemove by remember { mutableStateOf(false) }
     var editWeight by remember { mutableStateOf<SetEntity?>(null) }
     var editReps by remember { mutableStateOf<SetEntity?>(null) }
     // Exercício concluído fica recolhido numa linha só (toque para reabrir)
@@ -566,11 +574,11 @@ private fun ExerciseCard(
     // Maior carga total feita hoje (séries válidas); passa do recorde histórico = novo recorde
     val todayBest = if (ex.unit == Units.REPS && mode != LoadMode.BODYWEIGHT)
         sets.filter { it.done && !it.warmup && it.reps > 0 }.maxOfOrNull { ex.totalLoad(it) } else null
-    val newRecord = recordLoaded && todayBest != null && todayBest > 0 && todayBest > (record ?: 0.0)
+    val newRecord = recordLoaded && record != null && todayBest != null && todayBest > record
     val shownRecord = listOfNotNull(record, todayBest).maxOrNull()?.takeIf { it > 0 }
 
     if (allDone && !expanded) {
-        val best = sets.filter { !it.warmup }.maxByOrNull { it.weight }
+        val best = sets.filter { !it.warmup }.maxWithOrNull(compareBy({ if (showWeight) it.weight else 0.0 }, { it.reps }))
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Card).clickable { expanded = true }
                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -648,15 +656,12 @@ private fun ExerciseCard(
 
         // ── Tabela de séries ──
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ColHeader("SET", Modifier.width(32.dp))
-                ColHeader("ANTERIOR", Modifier.weight(0.7f))
-                ColHeader(
-                    when {
-                        showWeight -> if (mode.short.isBlank() || mode == LoadMode.TOTAL) "KG" else "KG ${mode.short.uppercase()}"
-                        else -> ""
-                    },
-                    Modifier.weight(1.1f),
+            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                ColHeader("SET", Modifier.width(28.dp))
+                ColHeader("ÚLTIMO", Modifier.width(48.dp))
+                if (showWeight) ColHeader(
+                    if (mode.short.isBlank() || mode == LoadMode.TOTAL) "KG" else "KG ${mode.short.uppercase()}",
+                    Modifier.weight(1.12f),
                 )
                 ColHeader(if (ex.unit == Units.REPS) "REPS" else unitLabel.uppercase(), Modifier.weight(1f))
                 Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
@@ -668,7 +673,7 @@ private fun ExerciseCard(
             sets.forEach { s ->
                 if (!s.warmup && !s.dropSet) workIdx++
                 // "Anterior" compara série de trabalho N com a série de trabalho N da última vez
-                val ls = if (s.warmup || s.dropSet) null else last?.workSets?.getOrNull(workIdx - 1)
+                val ls = if (s.warmup || s.dropSet) null else last?.takeIf { it.ex.unit == ex.unit }?.workSets?.getOrNull(workIdx - 1)
                 val rowBg by animateColorAsState(if (s.done) DoneRow else Color.Transparent, tween(180, easing = FastOutSlowInEasing), label = "row")
                 val dim = if (s.done) TextSecondary else TextPrimary
                 Column(
@@ -681,9 +686,9 @@ private fun ExerciseCard(
                         } else Modifier)
                         .padding(vertical = 2.dp).clip(RoundedCornerShape(10.dp)).background(rowBg).padding(vertical = 3.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(
-                            Modifier.width(32.dp).height(40.dp).clip(RoundedCornerShape(8.dp))
+                            Modifier.width(28.dp).height(40.dp).clip(RoundedCornerShape(8.dp))
                                 .then(if (s.dropSet) Modifier else Modifier.clickable { vm.toggleWarmup(s) }),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -700,27 +705,29 @@ private fun ExerciseCard(
                                 )
                             }
                         }
-                        Text(
-                            ls?.let { (if (showWeight) "${fmtKg(it.weight)}×" else "") + it.reps } ?: "—",
-                            Modifier.weight(0.7f), color = TextTertiary, fontSize = 12.sp, textAlign = TextAlign.Center, maxLines = 1,
+                        FitText(
+                            ls?.let {
+                                // Mesma unidade dos botões ao lado, mesmo que o modo de carga tenha mudado
+                                val w = if (showWeight) last?.weightIn(it, ex.loadMode, ex.barWeight) else null
+                                (if (w != null) "${fmtKg(w)}×" else "") + it.reps
+                            } ?: "—",
+                            12.sp, FontWeight.Normal, TextTertiary, Modifier.width(48.dp),
                         )
                         if (showWeight) {
                             Stepper(
                                 fmtKg(s.weight),
-                                onMinus = { vm.updateSet(s.copy(weight = maxOf(0.0, com.cadock.gym.data.GymRepository.round2(s.weight - step)))) },
-                                onPlus = { vm.updateSet(s.copy(weight = com.cadock.gym.data.GymRepository.round2(s.weight + step))) },
+                                onMinus = { vm.editSet(s.id) { it.copy(weight = maxOf(0.0, round2(it.weight - step))) } },
+                                onPlus = { vm.editSet(s.id) { it.copy(weight = round2(it.weight + step)) } },
                                 onValueClick = { editWeight = s },
-                                modifier = Modifier.weight(1.1f), valueColor = dim,
+                                modifier = Modifier.weight(1.12f), valueColor = dim, buttonWidth = 28,
                             )
-                        } else {
-                            Text(if (ex.unit == Units.REPS) "corporal" else "", Modifier.weight(1.1f), color = TextTertiary, fontSize = 12.sp, textAlign = TextAlign.Center)
                         }
                         Stepper(
                             "${s.reps}",
-                            onMinus = { vm.updateSet(s.copy(reps = maxOf(0, s.reps - 1))) },
-                            onPlus = { vm.updateSet(s.copy(reps = s.reps + 1)) },
+                            onMinus = { vm.editSet(s.id) { it.copy(reps = maxOf(0, it.reps - 1)) } },
+                            onPlus = { vm.editSet(s.id) { it.copy(reps = it.reps + 1) } },
                             onValueClick = { editReps = s },
-                            modifier = Modifier.weight(1f), valueColor = dim,
+                            modifier = Modifier.weight(1f), valueColor = dim, buttonWidth = if (showWeight) 28 else 44,
                         )
                         val checkBg by animateColorAsState(if (s.done) Accent else Card2, tween(180, easing = FastOutSlowInEasing), label = "check")
                         Box(
@@ -753,27 +760,30 @@ private fun ExerciseCard(
             // Drop só faz sentido depois de uma série de trabalho
             if (showWeight && sets.any { !it.warmup }) FlatAction("Drop", Icons.Rounded.Add, Warning) { vm.addDropSet(ctx, ex) }
             Spacer(Modifier.weight(1f))
-            if (sets.size > 1) IconButton(onClick = { vm.removeLastSet(ex.id) }) {
+            if (sets.size > 1) IconButton(onClick = { if (sets.last().done) confirmRemove = true else vm.removeLastSet(ex.id) }) {
                 Icon(Icons.Rounded.Remove, "Remover última série", tint = TextTertiary, modifier = Modifier.size(20.dp))
             }
         }
     }
 
+    if (confirmRemove) {
+        ConfirmDialog("Remover série", "A última série já está marcada como feita. Remover mesmo assim?", "Remover", { confirmRemove = false }, danger = true) { vm.removeLastSet(ex.id) }
+    }
     editWeight?.let { s ->
-        NumberInputDialog("Carga (kg ${mode.short})", fmtKg(s.weight), decimal = true, onDismiss = { editWeight = null }) {
-            vm.updateSet(s.copy(weight = com.cadock.gym.data.GymRepository.round2(it.coerceAtLeast(0.0))))
+        NumberInputDialog("Carga (kg ${mode.short})", fmtKg(s.weight), decimal = true, onDismiss = { editWeight = null }) { v ->
+            vm.editSet(s.id) { it.copy(weight = round2(v.coerceIn(0.0, 9999.0))) }
         }
     }
     editReps?.let { s ->
-        NumberInputDialog(unitLabel.replaceFirstChar { it.uppercase() }, "${s.reps}", decimal = false, onDismiss = { editReps = null }) {
-            vm.updateSet(s.copy(reps = it.toInt().coerceAtLeast(0)))
+        NumberInputDialog(unitLabel.replaceFirstChar { it.uppercase() }, "${s.reps}", decimal = false, onDismiss = { editReps = null }) { v ->
+            vm.editSet(s.id) { it.copy(reps = v.coerceIn(0.0, 999.0).toInt()) }
         }
     }
 }
 
 @Composable
 private fun ColHeader(text: String, modifier: Modifier) {
-    Text(text, modifier, color = TextTertiary, fontSize = 11.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 1)
+    FitText(text, 11.sp, FontWeight.Medium, TextTertiary, modifier)
 }
 
 /** Selo quadrado de 24dp para séries especiais: W = aquecimento, D = drop-set. */
@@ -887,6 +897,13 @@ private fun SwapSheet(
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card2)) {
                     Column(Modifier.padding(12.dp)) {
                         Text("Trocando ${sx.ex.name} só hoje. A ficha original não muda; a carga de hoje fica no histórico do substituto.", fontSize = 14.sp)
+                        val lost = sx.sets.count { it.done }
+                        if (lost > 0) {
+                            Text(
+                                "Atenção: ${if (lost == 1) "a série já marcada" else "as $lost séries já marcadas"} deste exercício ${if (lost == 1) "será apagada" else "serão apagadas"} na troca.",
+                                color = Warning, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
                         if (pattern != MovementPattern.OTHER) {
                             Text("Movimento: ${pattern.label} · $mechanicLabel", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                         }
@@ -1017,7 +1034,7 @@ private fun FinishDialog(f: FinishSummary, onClose: () -> Unit, onCalendar: () -
 @Composable
 private fun Stat(label: String, value: String, modifier: Modifier) {
     Column(modifier.clip(RoundedCornerShape(12.dp)).background(Card2).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1)
+        FitText(value, 18.sp, FontWeight.Bold, TextPrimary, Modifier.padding(horizontal = 6.dp))
         Text(label, color = Muted, fontSize = 11.sp)
     }
 }

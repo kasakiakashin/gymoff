@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cadock.gym.AppContainer
 import com.cadock.gym.data.FinishSummary
+import com.cadock.gym.data.GymRepository
 import com.cadock.gym.data.db.ExerciseHistory
+import com.cadock.gym.data.db.RoutineWithItems
 import com.cadock.gym.data.db.SessionExerciseEntity
 import com.cadock.gym.data.db.SessionFull
 import com.cadock.gym.data.db.SetEntity
@@ -27,8 +29,11 @@ class TrainViewModel(private val c: AppContainer) : ViewModel() {
     private val repo = c.repo
     val settings = c.settings.state
 
-    val routines = repo.routines.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val done = repo.doneSessions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    // null = ainda carregando (não pode aparecer como "Nenhuma ficha ainda")
+    val routines: StateFlow<List<RoutineWithItems>?> = repo.routines.map { it as List<RoutineWithItems>? }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val done: StateFlow<List<SessionFull>?> = repo.doneSessions.map { it as List<SessionFull>? }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val active: StateFlow<ActiveState> = repo.activeSession.map { ActiveState(true, it) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, ActiveState())
 
@@ -52,34 +57,30 @@ class TrainViewModel(private val c: AppContainer) : ViewModel() {
     fun moveRoutine(id: Long, delta: Int) = viewModelScope.launch { repo.moveRoutine(id, delta) }
     fun deleteRoutine(id: Long) = viewModelScope.launch { repo.deleteRoutine(id) }
 
-    fun updateSet(s: SetEntity) = viewModelScope.launch { repo.updateSet(s) }
+    fun editSet(id: Long, f: (SetEntity) -> SetEntity) = viewModelScope.launch { repo.editSet(id, f) }
 
     fun toggleDone(context: Context, ex: SessionExerciseEntity, s: SetEntity) = viewModelScope.launch {
-        if (!s.done) {
-            repo.updateSet(s.copy(done = true, doneAt = System.currentTimeMillis()))
-            // Copia a carga para as próximas séries de trabalho ainda zeradas (menos toques)
-            val sets = active.value.session?.exercises?.firstOrNull { it.ex.id == ex.id }?.sortedSets.orEmpty()
-            if (!s.warmup && !s.dropSet && s.weight > 0) {
-                sets.filter { it.position > s.position && !it.done && !it.warmup && !it.dropSet && it.weight == 0.0 }
-                    .forEach { repo.updateSet(it.copy(weight = s.weight)) }
-            }
-            // Drop-set é feito sem descanso: se a próxima série é um drop pendente, o cronômetro espera o drop terminar
-            val next = sets.firstOrNull { it.position > s.position }
-            val dropComing = next != null && next.dropSet && !next.done
-            if (ex.restSec > 0 && !dropComing) RestTimer.start(context.applicationContext, ex.restSec, ex.name)
-        } else {
-            repo.updateSet(s.copy(done = false, doneAt = null))
+        when (repo.toggleDone(s.id, s.done)) {
+            GymRepository.Toggle.REST -> if (ex.restSec > 0) RestTimer.start(context.applicationContext, ex.restSec, ex.name)
+            // Desmarcou a série que disparou o descanso: foi engano, o cronômetro para junto
+            GymRepository.Toggle.UNDONE_LAST -> stopRestOf(context, ex)
+            else -> Unit
         }
     }
 
-    fun toggleWarmup(s: SetEntity) = updateSet(s.copy(warmup = !s.warmup))
+    fun toggleWarmup(s: SetEntity) = editSet(s.id) { it.copy(warmup = !s.warmup) }
     fun addSet(exId: Long, warmup: Boolean) = viewModelScope.launch { repo.addSet(exId, warmup) }
     fun addDropSet(context: Context, ex: SessionExerciseEntity) = viewModelScope.launch {
         repo.addDropSet(ex.id)
         // Decidiu fazer o drop depois de concluir a série: o descanso dela é cancelado (drop é sem descanso)
+        stopRestOf(context, ex)
+    }
+
+    private fun stopRestOf(context: Context, ex: SessionExerciseEntity) {
         val t = RestTimer.state.value
         if (t != null && !t.finished && t.label == ex.name) RestTimer.skip(context.applicationContext)
     }
+
     fun removeLastSet(exId: Long) = viewModelScope.launch { repo.removeLastSet(exId) }
     fun bump(exId: Long) = viewModelScope.launch { repo.bumpWeights(exId, c.settings.current.weightStep) }
     fun substitute(sessionExId: Long, newExerciseId: String) = viewModelScope.launch { repo.substitute(sessionExId, newExerciseId) }
@@ -87,7 +88,7 @@ class TrainViewModel(private val c: AppContainer) : ViewModel() {
     fun finishSession(context: Context) = viewModelScope.launch {
         val id = active.value.session?.session?.id ?: return@launch
         RestTimer.skip(context.applicationContext)
-        finish.value = repo.finishSession(id)
+        repo.finishSession(id)?.let { finish.value = it }
     }
 
     fun cancel(context: Context) = viewModelScope.launch {

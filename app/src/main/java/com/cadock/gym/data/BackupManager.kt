@@ -71,7 +71,7 @@ class BackupManager(private val context: Context, private val repo: GymRepositor
         } ?: error("Não foi possível abrir o arquivo")
     }
 
-    suspend fun importJson(uri: Uri): ImportResult = withContext(Dispatchers.IO) {
+    suspend fun importJson(uri: Uri): ImportResult = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
         val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
             ?: error("Não foi possível ler o arquivo")
         val b = try {

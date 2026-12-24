@@ -43,6 +43,8 @@ object RestTimer {
     internal fun set(s: TimerState?) { _state.value = s }
 
     fun start(context: Context, seconds: Int, label: String) {
+        // Já publica o estado: "desmarcar" logo em seguida precisa encontrar o cronômetro para poder pará-lo
+        _state.value = TimerState(System.currentTimeMillis() + seconds * 1000L, seconds, label)
         val i = Intent(context, RestTimerService::class.java).setAction(RestTimerService.ACTION_START)
             .putExtra("sec", seconds).putExtra("label", label)
         ContextCompat.startForegroundService(context, i)

@@ -103,7 +103,8 @@ class RoutineEditorViewModel(private val c: AppContainer, val routineId: Long) :
     fun add(e: ExerciseEntity, onAdded: (Long) -> Unit = {}) = viewModelScope.launch {
         onAdded(repo.addItem(routineId, repo.catalog.value[e.id] ?: e))
     }
-    fun updateItem(i: RoutineItemEntity) = viewModelScope.launch { repo.updateItem(i) }
+    fun editItem(id: Long, f: (RoutineItemEntity) -> RoutineItemEntity) = viewModelScope.launch { repo.editItem(id, f) }
+    fun replaceExercise(i: RoutineItemEntity, newId: String) = viewModelScope.launch { repo.replaceItemExercise(i, newId) }
     fun removeItem(i: RoutineItemEntity) = viewModelScope.launch { repo.removeItem(i) }
     fun moveItem(id: Long, d: Int) = viewModelScope.launch { repo.moveItem(routineId, id, d) }
     fun delete(done: () -> Unit) = viewModelScope.launch { repo.deleteRoutine(routineId); done() }
@@ -222,7 +223,7 @@ fun RoutineEditorScreen(routineId: Long, onBack: () -> Unit, onOpen: (Long) -> U
                         SecondaryButton("Voltar", Modifier.weight(1f)) { preview = null }
                         BigButton(if (swapItem != null) "Usar este" else "Adicionar à ficha", Modifier.weight(1.6f), height = 48) {
                             val s = swapItem
-                            if (s != null) vm.updateItem(s.copy(exerciseId = p.id)) else vm.add(p)
+                            if (s != null) vm.replaceExercise(s, p.id) else vm.add(p)
                             preview = null; picker = false; swapItem = null
                         }
                     }
@@ -245,7 +246,7 @@ fun RoutineEditorScreen(routineId: Long, onBack: () -> Unit, onOpen: (Long) -> U
         ) {
             ItemEditor(
                 item, catalog[item.exerciseId]?.name ?: item.exerciseId,
-                onChange = vm::updateItem,
+                onChange = { f -> vm.editItem(item.id, f) },
                 onRemove = { vm.removeItem(item); editItemId = null },
                 onSwap = { swapItem = item; editItemId = null },
                 onDone = { editItemId = null },
@@ -263,7 +264,7 @@ fun RoutineEditorScreen(routineId: Long, onBack: () -> Unit, onOpen: (Long) -> U
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ItemEditor(
-    item: RoutineItemEntity, name: String, onChange: (RoutineItemEntity) -> Unit, onRemove: () -> Unit, onSwap: () -> Unit, onDone: () -> Unit,
+    item: RoutineItemEntity, name: String, onChange: ((RoutineItemEntity) -> RoutineItemEntity) -> Unit, onRemove: () -> Unit, onSwap: () -> Unit, onDone: () -> Unit,
 ) {
     var note by remember(item.id) { mutableStateOf(item.note) }
     LaunchedEffect(item.id) { note = item.note }
@@ -276,33 +277,31 @@ private fun ItemEditor(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
                 SectionLabel("Séries")
-                Stepper("${item.sets}", { onChange(item.copy(sets = maxOf(1, item.sets - 1))) }, { onChange(item.copy(sets = minOf(20, item.sets + 1))) })
+                Stepper("${item.sets}", { onChange { it.copy(sets = maxOf(1, it.sets - 1)) } }, { onChange { it.copy(sets = minOf(20, it.sets + 1)) } })
             }
             Column(Modifier.weight(1f)) {
                 SectionLabel("Descanso (s)")
-                Stepper("${item.restSec}", { onChange(item.copy(restSec = maxOf(0, item.restSec - 15))) }, { onChange(item.copy(restSec = minOf(600, item.restSec + 15))) })
+                Stepper("${item.restSec}", { onChange { it.copy(restSec = maxOf(0, it.restSec - 15)) } }, { onChange { it.copy(restSec = minOf(600, it.restSec + 15)) } })
             }
         }
         Column {
             SectionLabel("Unidade")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(Units.REPS to "Repetições", Units.MIN to "Minutos", Units.SEC to "Segundos").forEach { (u, l) ->
-                    SelectChip(l, item.unit == u, Emerald) { onChange(item.copy(unit = u)) }
+                    SelectChip(l, item.unit == u, Emerald) { onChange { it.copy(unit = u) } }
                 }
             }
         }
         Column {
             SectionLabel("Faixa alvo (${Units.label(item.unit)})")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Stepper("${item.repMin}", { onChange(item.copy(repMin = maxOf(1, item.repMin - 1))) }, {
-                    val v = item.repMin + 1; onChange(item.copy(repMin = v, repMax = maxOf(v, item.repMax)))
-                }, Modifier.weight(1f))
+                Stepper("${item.repMin}", { onChange { it.copy(repMin = maxOf(1, it.repMin - 1)) } }, { onChange { it.copy(repMin = it.repMin + 1, repMax = maxOf(it.repMin + 1, it.repMax)) } }, Modifier.weight(1f))
                 Text("a", color = Muted)
-                Stepper("${item.repMax}", { onChange(item.copy(repMax = maxOf(item.repMin, item.repMax - 1))) }, { onChange(item.copy(repMax = item.repMax + 1)) }, Modifier.weight(1f))
+                Stepper("${item.repMax}", { onChange { it.copy(repMax = maxOf(it.repMin, it.repMax - 1)) } }, { onChange { it.copy(repMax = it.repMax + 1) } }, Modifier.weight(1f))
             }
             FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(6 to 8, 8 to 12, 10 to 12, 12 to 15, 15 to 20).forEach { (a, b) ->
-                    SelectChip("$a-$b", item.repMin == a && item.repMax == b) { onChange(item.copy(repMin = a, repMax = b)) }
+                    SelectChip("$a-$b", item.repMin == a && item.repMax == b) { onChange { it.copy(repMin = a, repMax = b) } }
                 }
             }
             Text("Bater o topo da faixa em todas as séries ativa o alerta de subir carga.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
@@ -310,7 +309,7 @@ private fun ItemEditor(
         Column {
             SectionLabel("Modo de carga")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LoadMode.entries.forEach { m -> SelectChip(m.label, mode == m, Emerald) { onChange(item.copy(loadMode = m.name)) } }
+                LoadMode.entries.forEach { m -> SelectChip(m.label, mode == m, Emerald) { onChange { it.copy(loadMode = m.name) } } }
             }
         }
         if (mode != LoadMode.BODYWEIGHT) {
@@ -320,10 +319,12 @@ private fun ItemEditor(
                     SectionLabel("Carga mínima (kg ${mode.short})")
                     Stepper(
                         fmtKg(item.startWeight),
-                        { onChange(item.copy(startWeight = maxOf(0.0, item.startWeight - 0.5))) },
+                        { onChange { it.copy(startWeight = maxOf(0.0, it.startWeight - 0.5)) } },
                         {
-                            val v = item.startWeight + 0.5
-                            onChange(item.copy(startWeight = v, maxWeight = if (item.maxWeight > 0) maxOf(v, item.maxWeight) else 0.0))
+                            onChange {
+                                val v = it.startWeight + 0.5
+                                it.copy(startWeight = v, maxWeight = if (it.maxWeight > 0) maxOf(v, it.maxWeight) else 0.0)
+                            }
                         },
                     )
                 }
@@ -332,20 +333,22 @@ private fun ItemEditor(
                     Stepper(
                         fmtKg(item.maxWeight),
                         {
-                            val v = maxOf(0.0, item.maxWeight - 0.5)
-                            onChange(item.copy(maxWeight = v, startWeight = if (v > 0) minOf(item.startWeight, v) else item.startWeight))
+                            onChange {
+                                val v = maxOf(0.0, it.maxWeight - 0.5)
+                                it.copy(maxWeight = v, startWeight = if (v > 0) minOf(it.startWeight, v) else it.startWeight)
+                            }
                         },
-                        { onChange(item.copy(maxWeight = maxOf(item.maxWeight, item.startWeight) + 0.5)) },
+                        { onChange { it.copy(maxWeight = maxOf(it.maxWeight, it.startWeight) + 0.5) } },
                     )
                 }
             }
             if (mode == LoadMode.PER_SIDE_BAR) Column {
                 SectionLabel("Peso da barra (kg)")
-                Stepper(fmtKg(item.barWeight), { onChange(item.copy(barWeight = maxOf(0.0, item.barWeight - 1))) }, { onChange(item.copy(barWeight = item.barWeight + 1)) })
+                Stepper(fmtKg(item.barWeight), { onChange { it.copy(barWeight = maxOf(0.0, it.barWeight - 1)) } }, { onChange { it.copy(barWeight = it.barWeight + 1) } })
             }
         }
         OutlinedTextField(
-            value = note, onValueChange = { note = it; onChange(item.copy(note = it)) },
+            value = note, onValueChange = { v -> note = v; onChange { it.copy(note = v) } },
             label = { Text("Nota fixa (pinada)") }, placeholder = { Text("Ex.: Banco no furo 4 · Pausar 1s embaixo") },
             colors = gymTextFieldColors(), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
         )

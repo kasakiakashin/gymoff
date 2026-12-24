@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,9 +47,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.cadock.gym.ui.theme.Accent
 import com.cadock.gym.ui.theme.AccentContainer
@@ -182,25 +185,27 @@ fun Stepper(
     onValueClick: (() -> Unit)? = null,
     height: Int = 40,
     valueColor: Color = TextPrimary,
+    /** Largura de cada botão; menor na tabela de séries para sobrar espaço para o número. */
+    buttonWidth: Int = 36,
 ) {
     val shape = RoundedCornerShape(10.dp)
     val haptic = LocalHapticFeedback.current
     Row(modifier.height(height.dp).clip(shape).background(Card2), verticalAlignment = Alignment.CenterVertically) {
-        StepBtn(Icons.Rounded.Remove, "Diminuir") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onMinus() }
+        StepBtn(Icons.Rounded.Remove, "Diminuir", buttonWidth) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onMinus() }
         Box(
             Modifier.weight(1f).fillMaxHeight().then(if (onValueClick != null) Modifier.clickable(onClick = onValueClick) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            Text(value, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1, color = valueColor)
+            FitText(value, 16.sp, FontWeight.Bold, valueColor)
         }
-        StepBtn(Icons.Rounded.Add, "Aumentar") { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onPlus() }
+        StepBtn(Icons.Rounded.Add, "Aumentar", buttonWidth) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onPlus() }
     }
 }
 
 @Composable
-private fun RowScope.StepBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
+private fun RowScope.StepBtn(icon: ImageVector, desc: String, width: Int, onClick: () -> Unit) {
     Box(
-        Modifier.width(36.dp).fillMaxHeight().clickable(onClick = onClick),
+        Modifier.width(width.dp).fillMaxHeight().clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, desc, tint = TextSecondary, modifier = Modifier.size(18.dp)) }
 }
@@ -319,4 +324,20 @@ fun TonalButton(text: String, icon: ImageVector, onClick: () -> Unit) {
 @Composable
 fun ScreenTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)
+}
+
+/** Texto de uma linha que diminui a fonte até caber: um número nunca pode aparecer cortado ("12" virar "1"). */
+@Composable
+fun FitText(text: String, fontSize: TextUnit, fontWeight: FontWeight, color: Color, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = fontSize, lineHeight = TextUnit.Unspecified, fontWeight = fontWeight)
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val max = constraints.maxWidth
+        val fitted = remember(text, style, max, measurer) {
+            var size = fontSize.value
+            while (size > 7f && measurer.measure(text, style.copy(fontSize = size.sp), softWrap = false, maxLines = 1).size.width > max) size -= 0.5f
+            size.sp
+        }
+        Text(text, style = style, fontSize = fitted, color = color, textAlign = TextAlign.Center, maxLines = 1, softWrap = false)
+    }
 }
